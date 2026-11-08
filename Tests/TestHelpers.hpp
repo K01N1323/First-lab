@@ -2,6 +2,9 @@
 #define TEST_HELPERS_HPP
 
 #include <iostream>
+#include <sstream>
+#include <iomanip>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -58,53 +61,40 @@ inline BinarySearchTree<int> MakeTestTree() {
     return tree;
 }
 
-// Проверяю высоту по фиксированной записи без рекурсивного обхода.
-inline int TestTreeHeight(const std::string& text) {
-    int depth = 0;
-    int height = 0;
-    for (std::size_t index = 0; index < text.size(); index++) {
-        char symbol = text[index];
-        if (symbol == '{') {
-            height = height < depth + 1 ? depth + 1 : height;
-            std::size_t length = 0;
-            index++;
-            while (text[index] != ':') {length = length * 10 + static_cast<unsigned int>(text[index++] - '0');}
-            index += length + 1;
-        } else if (symbol == '(' || symbol == '[') {depth++;}
-        else if (symbol == ')' || symbol == ']') {depth--;}
-    }
-    return height;
-}
-
-// Высоты проверяю по форме дерева, независимо от поля height.
+// Проверяю форму по диагностическому Print, независимо от поля height.
 inline int ReadTestTreeHeight(std::istream& stream, bool& balanced, int& count) {
-    char symbol = '\0';
-    stream.get(symbol);
-    if (symbol == '#') {return 0;}
+    std::string label;
+    if (!(stream >> label >> std::ws)) {throw std::runtime_error("Неполный вывод дерева");}
+    if (stream.peek() == '#') {stream.get(); return 0;}
 
-    std::size_t length = 0;
-    stream >> length;
-    stream.get(symbol);
-    stream.ignore(static_cast<std::streamsize>(length));
-    stream.get(symbol);
-    stream.get(symbol);
+    std::string value;
+    if (!(stream >> std::quoted(value))) {throw std::runtime_error("Неверный вывод узла");}
     int LeftHeight = ReadTestTreeHeight(stream, balanced, count);
-    stream.get(symbol);
-    stream.get(symbol);
     int RightHeight = ReadTestTreeHeight(stream, balanced, count);
-    stream.get(symbol);
-
     if (LeftHeight - RightHeight > 1 || RightHeight - LeftHeight > 1) {balanced = false;}
     count++;
     return (LeftHeight > RightHeight ? LeftHeight : RightHeight) + 1;
 }
 
 template <typename T>
+int TestTreeHeight(const BinarySearchTree<T>& tree) {
+    std::ostringstream output;
+    tree.Print(output, std::numeric_limits<int>::max());
+    std::istringstream stream(output.str());
+    bool balanced = true;
+    int count = 0;
+    return ReadTestTreeHeight(stream, balanced, count);
+}
+
+template <typename T>
 bool CheckTreeAVL(const BinarySearchTree<T>& tree) {
-    std::istringstream stream(tree.ToString());
+    std::ostringstream output;
+    tree.Print(output, std::numeric_limits<int>::max());
+    std::istringstream stream(output.str());
     bool balanced = true;
     int count = 0;
     ReadTestTreeHeight(stream, balanced, count);
+    stream >> std::ws;
     return balanced && count == tree.GetCount() && stream.peek() == std::char_traits<char>::eof();
 }
 

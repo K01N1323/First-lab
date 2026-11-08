@@ -1,19 +1,19 @@
 #ifndef IENUMERATOR_HPP
 #define IENUMERATOR_HPP
 
-// Интерфейс для итератора (перечислителя) элементов
+// Через перечислитель обхожу элементы коллекции.
 template <typename T>
 class IEnumerator {
 public:
     virtual ~IEnumerator() {}
 
-    // Возвращает текущий элемент
+    // Возвращаю текущий элемент.
     virtual const T& GetCurrent() const = 0;
 
-    // Перемещает итератор к следующему элементу
+    // Перехожу к следующему элементу.
     virtual void MoveNext() = 0;
 
-    // Проверяет, есть ли следующий элемент
+    // Проверяю, доступен ли текущий элемент.
     virtual bool HasNext() const = 0;
 
     const T& GetCurrentItem() const {return GetCurrent();}

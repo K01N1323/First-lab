@@ -7,7 +7,7 @@
 #include <sstream>
 #include <iomanip>
 #include <type_traits>
-#include <utility>
+#include <cmath>
 
 #include "Sequences/ICollection.hpp"
 
@@ -27,6 +27,13 @@ private:
     Node* root;
     int size;
     bool (*compare)(const T&, const T&);
+
+    template <typename TValue>
+    static void CheckValue(const TValue& item) {
+        if constexpr (std::is_floating_point<TValue>::value) {
+            if (std::isnan(item)) {throw std::invalid_argument("NaN нельзя использовать как ключ дерева");}
+        }
+    }
 
     bool Less(const T& first, const T& second) const {
         return compare(first, second);
@@ -103,6 +110,7 @@ private:
     }
 
     Node** FindNode(const T& item) {
+        CheckValue(item);
         Node** CurrentNode = &root;
 
         while (*CurrentNode != nullptr) {
@@ -203,49 +211,6 @@ private:
         return EqualSubtrees(first->left, second->left) && EqualSubtrees(first->right, second->right);
     }
 
-    struct FormatPart {
-        int order;
-        char left;
-        char right;
-
-        FormatPart(): order(0), left('\0'), right('\0') {}
-    };
-
-    void ReadFormat(const std::string& format, FormatPart* parts) const {
-        std::size_t position = 0;
-        bool Used[] = {false, false, false};
-        const char* Names[] = {"К", "Л", "П"};
-
-        for (int index = 0; index < 3; index++) {
-            if (position < format.size() && std::string("{([<").find(format[position]) != std::string::npos) {
-                parts[index].left = format[position++];
-            }
-
-            int order = -1;
-            for (int number = 0; number < 3; number++) {
-                std::string name = Names[number];
-                if (format.compare(position, name.size(), name) == 0) {
-                    order = number;
-                    position += name.size();
-                    break;
-                }
-            }
-
-            if (order == -1 || Used[order]) {throw std::invalid_argument("Неверная строка форматирования");}
-            Used[order] = true;
-            parts[index].order = order;
-
-            if (parts[index].left != '\0') {
-                if (position == format.size() || std::string("})]>").find(format[position]) == std::string::npos) {
-                    throw std::invalid_argument("Не задан правый ограничитель");
-                }
-                parts[index].right = format[position++];
-            }
-        }
-
-        if (position != format.size()) {throw std::invalid_argument("Лишние символы в формате");}
-    }
-
     static std::string WriteValue(const T& item) {
         if constexpr (std::is_same<T, std::string>::value) {
             return item;
@@ -254,72 +219,6 @@ private:
             std::ostringstream stream;
             stream << std::setprecision(std::numeric_limits<T>::max_digits10) << item;
             return stream.str();
-        }
-    }
-
-    static T ReadValue(const std::string& text, std::size_t& position) {
-        std::size_t end = text.find(':', position);
-        if (end == std::string::npos) {throw std::invalid_argument("Не указана длина значения");}
-
-        std::size_t length = 0;
-        std::istringstream length_stream(text.substr(position, end - position));
-        if (!(length_stream >> std::noskipws >> length) || length_stream.peek() != std::char_traits<char>::eof()) {
-            throw std::invalid_argument("Неверная длина значения");
-        }
-
-        position = end + 1;
-        if (length > text.size() - position) {throw std::invalid_argument("Повреждена запись значения");}
-        std::string value = text.substr(position, length);
-        position += length;
-
-        if constexpr (std::is_same<T, std::string>::value) {
-            return value;
-        }
-        else {
-            std::istringstream stream(value);
-            T item{};
-            if (!(stream >> std::noskipws >> item) || stream.peek() != std::char_traits<char>::eof()) {
-                throw std::invalid_argument("Неверное значение элемента");
-            }
-            return item;
-        }
-    }
-
-    static void ExpectSymbol(const std::string& text, std::size_t& position, char symbol) {
-        if (position == text.size() || text[position++] != symbol) {
-            throw std::invalid_argument("Повреждена структура дерева");
-        }
-    }
-
-    Node* ReadNode(const std::string& text, std::size_t& position, Node* ParentNode) {
-        if (position < text.size() && text[position] == '#') {position++; return nullptr;}
-
-        ExpectSymbol(text, position, '{');
-        T item = ReadValue(text, position);
-        ExpectSymbol(text, position, '}');
-        if (size == std::numeric_limits<int>::max()) {throw std::length_error("Дерево слишком большое");}
-
-        Node* node = new Node(item, ParentNode);
-        size++;
-        return node;
-    }
-
-    void WriteSubtree(const Node* node, const FormatPart* parts, std::ostream& stream) const {
-        if (node == nullptr) {stream << '#'; return;}
-
-        for (int index = 0; index < 3; index++) {
-            const FormatPart& part = parts[index];
-            if (part.left != '\0') {stream << part.left;}
-
-            if (part.order == 0) {
-                std::string value = WriteValue(node->data);
-                stream << value.size() << ':' << value;
-            }
-            else {
-                WriteSubtree(part.order == 1 ? node->left : node->right, parts, stream);
-            }
-
-            if (part.right != '\0') {stream << part.right;}
         }
     }
 
@@ -439,6 +338,7 @@ public:
     bool Contains(const T& item) const {return this->Find(item) != nullptr;}
 
     const T* Find(const T& item) const {
+        CheckValue(item);
         const Node* CurrentNode = root;
 
         while (CurrentNode != nullptr) {
@@ -457,26 +357,15 @@ public:
     }
 
     T* Find(const T& item) {
-        Node* CurrentNode = root;
-
-        while (CurrentNode != nullptr) {
-            if (Less(item, CurrentNode->data)) {
-                CurrentNode = CurrentNode->left;
-            }
-            else if (Less(CurrentNode->data, item)) {
-                CurrentNode = CurrentNode->right;
-            }
-            else {
-                return &(CurrentNode->data);
-            }
-        }
-
-        return nullptr;
+        const BinarySearchTree<T>& tree = *this;
+        return const_cast<T*>(tree.Find(item));
     }
 
-    // Ищу по ключу без создания
+    // Ищу по ключу без создания временного значения T.
     template <typename TKey>
     const T* FindByKey(const TKey& key, int (*keyComparator)(const TKey&, const T&)) const {
+        if (keyComparator == nullptr) {throw std::invalid_argument("Компаратор ключа не может быть пустым");}
+        CheckValue(key);
         const Node* CurrentNode = root;
 
         while (CurrentNode != nullptr) {
@@ -497,6 +386,7 @@ public:
     }
 
     void Insert(const T& item) {
+        CheckValue(item);
         Node** CurrentNode = &root;
         Node* ParentNode = nullptr;
 
@@ -547,14 +437,14 @@ public:
             // Начинаю с места фактического отсоединения следующего узла.
             BalanceStart = MinNode->parent == NodeToDelete ? MinNode : MinNode->parent;
 
-            // Отсоединяем следующий узел от прежнего места.
+            // Отсоединяю следующий узел от прежнего места.
             *MinNodePtr = MinNode->right;
 
             if (*MinNodePtr != nullptr) {
                 (*MinNodePtr)->parent = MinNode->parent;
             }
 
-            // Передаём ему детей удаляемого узла.
+            // Передаю ему детей удаляемого узла.
             MinNode->left = NodeToDelete->left;
             MinNode->left->parent = MinNode;
 
@@ -637,6 +527,7 @@ public:
     }
 
     BinarySearchTree<T> GetSubtree(const T& item) const {
+        CheckValue(item);
         const Node* CurrentNode = root;
         while (CurrentNode != nullptr) {
             if (Less(item, CurrentNode->data)) {CurrentNode = CurrentNode->left;}
@@ -689,68 +580,10 @@ public:
         return result;
     }
 
-    std::string ToString(const std::string& format = "{К}(Л)[П]") const {
-        FormatPart parts[3];
-        ReadFormat(format, parts);
-        std::ostringstream stream;
-        WriteSubtree(root, parts, stream);
-        return stream.str();
-    }
-
     void Print(std::ostream& stream, int MaxNodes = 60) const {
         int remaining = MaxNodes;
         PrintSubtree(root, stream, 0, 'K', remaining);
         if (remaining == 0) {stream << "... ограничение объёма вывода\n";}
-    }
-
-    void FromString(const std::string& text) {
-        BinarySearchTree<T> result(compare);
-        std::size_t position = 0;
-        result.root = result.ReadNode(text, position, nullptr);
-        Node* CurrentNode = result.root;
-        bool ReadLeft = true;
-
-        while (CurrentNode != nullptr) {
-            if (ReadLeft) {
-                ExpectSymbol(text, position, '(');
-                CurrentNode->left = result.ReadNode(text, position, CurrentNode);
-                if (CurrentNode->left != nullptr) {CurrentNode = CurrentNode->left; continue;}
-                ExpectSymbol(text, position, ')');
-            }
-
-            ExpectSymbol(text, position, '[');
-            CurrentNode->right = result.ReadNode(text, position, CurrentNode);
-            if (CurrentNode->right != nullptr) {CurrentNode = CurrentNode->right; ReadLeft = true; continue;}
-            ExpectSymbol(text, position, ']');
-
-            // После обоих детей можно вычислить высоту и вернуться к родителю.
-            while (CurrentNode != nullptr) {
-                result.UpdateHeight(CurrentNode);
-                int BalanceValue = result.GetHeight(CurrentNode->left) - result.GetHeight(CurrentNode->right);
-                if (BalanceValue > 1 || BalanceValue < -1) {throw std::invalid_argument("Дерево не сбалансировано по AVL");}
-
-                Node* ParentNode = CurrentNode->parent;
-                if (ParentNode == nullptr) {CurrentNode = nullptr; break;}
-
-                bool IsLeftChild = CurrentNode == ParentNode->left;
-                ExpectSymbol(text, position, IsLeftChild ? ')' : ']');
-                CurrentNode = ParentNode;
-                if (IsLeftChild) {ReadLeft = false; break;}
-            }
-        }
-
-        if (position != text.size()) {throw std::invalid_argument("Лишние данные после дерева");}
-        TreeEnumerator it(result);
-        const T* PreviousValue = nullptr;
-        while (it.HasNext()) {
-            if (PreviousValue != nullptr && !Less(*PreviousValue, it.GetCurrent())) {
-                throw std::invalid_argument("Нарушен порядок дерева поиска или повторяются элементы");
-            }
-            PreviousValue = &it.GetCurrent();
-            it.MoveNext();
-        }
-
-        *this = std::move(result);
     }
 
     IEnumerator<T>* GetEnumerator() const override {

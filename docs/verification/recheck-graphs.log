@@ -1,0 +1,9 @@
+python3 Tools/PlotPerformance.py docs/performance-avl.csv docs/graphs
+docs/graphs/performance-avl.png
+docs/graphs/performance-avl.svg
+docs/graphs/performance-avl-insert.png
+docs/graphs/performance-avl-insert.svg
+docs/graphs/performance-avl-search.png
+docs/graphs/performance-avl-search.svg
+docs/graphs/performance-avl-remove.png
+docs/graphs/performance-avl-remove.svg

@@ -1,0 +1,14 @@
+Menu helpers: overflow, generation rollback, bounded string reduction passed
+100000-element string reduction: 0.0612022 s
+
+integer insert and duplicate: passed
+double map overflow: passed
+double square overflow: passed
+string input with spaces: passed
+invalid menu input: passed
+EOF termination: passed
+invalid CLI arguments: passed
+small nonstandard benchmark sizes: passed
+README: three embedded charts, all local links valid
+chart input: NaN, infinity, negative time and invalid number rejected
+zero timing: all eight chart files created

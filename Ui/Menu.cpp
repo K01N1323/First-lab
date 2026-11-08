@@ -4,6 +4,8 @@
 #include <limits>
 #include <exception>
 #include <string>
+#include <sstream>
+#include <iomanip>
 #include <cmath>
 #include <type_traits>
 
@@ -11,8 +13,7 @@
 #include "Tests/Tests.hpp"
 #include "Tests/PerformanceTests.hpp"
 
-// Чтение одного целого числа.
-// false означает конец ввода или ошибку потока.
+// Читаю одно целое число; при конце ввода или ошибке потока возвращаю false.
 static bool ReadInt(const char* Prompt, int& Value) {
     while (true) {
         std::cout << Prompt << std::flush;
@@ -88,6 +89,11 @@ static bool ReadValue(const char* Prompt, double& Value) {
         if (std::cin.bad()) {return false;}
         if (ExtraCharacters) {
             std::cout << "Ошибка: в строке должно быть одно вещественное число.\n";
+            if (std::cin.eof()) {return false;}
+            continue;
+        }
+        if (!std::isfinite(NewValue)) {
+            std::cout << "Ошибка: введите конечное вещественное число.\n";
             if (std::cin.eof()) {return false;}
             continue;
         }
@@ -175,6 +181,9 @@ static bool GenerateTree(BinarySearchTree<T>& tree) {
         } else {
             double Ratio = Count <= 1 ? 0.0 : static_cast<double>(Number) / (Count - 1);
             Value = MinValue * (1.0 - Ratio) + MaxValue * Ratio;
+            if (!std::isfinite(Value) || result.Contains(Value)) {
+                throw std::invalid_argument("В диапазоне недостаточно различных значений double для этой генерации");
+            }
         }
         result.Insert(Value);
     }
@@ -206,6 +215,9 @@ static T DoubleTreeValue(const T& value) {
             }
         }
         T result = value * 2;
+        if constexpr (std::is_floating_point<T>::value) {
+            if (!std::isfinite(result)) {throw std::overflow_error("Переполнение при удвоении");}
+        }
         return result;
     }
 }
@@ -219,7 +231,9 @@ static T SquareTreeValue(const T& value) {
         if (result > std::numeric_limits<int>::max()) {throw std::overflow_error("Переполнение при возведении в квадрат");}
         return static_cast<int>(result);
     } else {
-        return value * value;
+        T result = value * value;
+        if (!std::isfinite(result)) {throw std::overflow_error("Переполнение при возведении в квадрат");}
+        return result;
     }
 }
 
@@ -247,16 +261,29 @@ static double SumValues(const double& result, const T& value) {
     double NewValue = result;
     if constexpr (std::is_same<T, std::string>::value) {NewValue += static_cast<double>(value.size());}
     else {NewValue += value;}
+    if (!std::isfinite(NewValue)) {throw std::overflow_error("Переполнение суммы");}
     return NewValue;
 }
 
+struct JoinedValues {
+    std::string text;
+    bool truncated = false;
+};
+
 template <typename T>
-static std::string JoinValues(const std::string& result, const T& value) {
+static JoinedValues JoinValues(const JoinedValues& result, const T& value) {
+    if (result.truncated) {return result;}
     std::ostringstream stream;
-    stream << result;
-    if (!result.empty()) {stream << " | ";}
-    stream << value;
-    return stream.str();
+    if (!result.text.empty()) {stream << " | ";}
+    if constexpr (std::is_same<T, std::string>::value) {
+        stream << value.substr(0, 4001);
+    } else {stream << value;}
+    std::string part = stream.str();
+    JoinedValues joined = result;
+    std::size_t remaining = 4000 - joined.text.size();
+    joined.text.append(part, 0, remaining);
+    joined.truncated = part.size() > remaining;
+    return joined;
 }
 
 template <typename T>
@@ -305,14 +332,12 @@ static bool RunTreeDemo(bool& HadFailures) {
                   << "11. Извлечь поддерево\n"
                   << "12. Задать второе дерево\n"
                   << "13. Проверить вхождение второго дерева\n"
-                  << "14. Сохранить в строку\n"
-                  << "15. Прочитать строку {К}(Л)[П]\n"
-                  << "16. Сравнить и объединить два дерева\n"
-                  << "17. Все тесты корректности\n"
-                  << "18. Измерения производительности\n"
+                  << "14. Сравнить и объединить два дерева\n"
+                  << "15. Все тесты корректности\n"
+                  << "16. Измерения производительности\n"
                   << "0. Вернуться к выбору типа\n";
         int Choice = 0;
-        if (!ReadChoice("Ваш выбор: ", 0, 18, Choice)) {return false;}
+        if (!ReadChoice("Ваш выбор: ", 0, 16, Choice)) {return false;}
         if (Choice == 0) {return true;}
         if (Choice == 3) {continue;}
         try {
@@ -367,9 +392,10 @@ static bool RunTreeDemo(bool& HadFailures) {
                 } else if (Function == 2) {
                     std::string StartValue;
                     if (!ReadValue("Начальная строка: ", StartValue)) {return false;}
-                    std::string result = tree.Reduce(JoinValues<T>, StartValue);
-                    std::cout << "Результат Reduce: " << result.substr(0, 4000);
-                    if (result.size() > 4000) {std::cout << "... ограничение вывода";}
+                    JoinedValues start{StartValue.substr(0, 4000), StartValue.size() > 4000};
+                    JoinedValues result = tree.Reduce(JoinValues<T>, start);
+                    std::cout << "Результат Reduce: " << result.text;
+                    if (result.truncated) {std::cout << "... ограничение вывода";}
                     std::cout << "\n";
                 } else {
                     std::cout << "Результат Reduce: " << tree.Reduce(CountValues<T>, 0LL) << "\n";
@@ -382,17 +408,12 @@ static bool RunTreeDemo(bool& HadFailures) {
                 ShowTree(result);
             } else if (Choice == 12) {
                 int Mode = 0;
-                if (!ReadChoice("Второе дерево: вручную (1), генерация (2), фиксированная строка (3): ", 1, 3, Mode)) {return false;}
+                if (!ReadChoice("Второе дерево: вручную (1), генерация (2): ", 1, 2, Mode)) {return false;}
                 if (Mode == 1) {if (!ReadTree(second)) {return false;}}
                 else if (Mode == 2) {if (!GenerateTree(second)) {return false;}}
-                else {
-                    std::string Text;
-                    if (!ReadValue("Строка {К}(Л)[П]: ", Text)) {return false;}
-                    second.FromString(Text);
-                }
                 std::cout << "Второе дерево:\n";
                 ShowTree(second);
-            } else if (Choice == 13 || Choice == 16) {
+            } else if (Choice == 13 || Choice == 14) {
                 std::cout << "Второе дерево:\n";
                 ShowTree(second);
                 if (Choice == 13) {
@@ -404,32 +425,11 @@ static bool RunTreeDemo(bool& HadFailures) {
                     std::cout << "Объединение (+):\n";
                     ShowTree(result);
                 }
-            } else if (Choice == 14) {
-                std::string Format;
-                if (!ReadValue("Формат (пустая строка — {К}(Л)[П]): ", Format)) {return false;}
-                if (Format.empty()) {Format = "{К}(Л)[П]";}
-                std::string Text = tree.ToString(Format);
-                std::cout << "Запись дерева: " << Text.substr(0, 4000);
-                if (Text.size() > 4000) {std::cout << "... ограничение вывода; полная запись доступна в файле";}
-                std::cout << "\n";
-                std::string Path;
-                if (!ReadValue("Сохранить в файл (пустая строка — пропустить): ", Path)) {return false;}
-                if (!Path.empty()) {
-                    std::ofstream file(Path, std::ios::binary);
-                    file << Text;
-                    if (!file) {throw std::runtime_error("Не удалось сохранить файл");}
-                    std::cout << "Запись сохранена: " << Path << "\n";
-                }
             } else if (Choice == 15) {
-                std::string Text;
-                if (!ReadValue("Строка дерева: ", Text)) {return false;}
-                tree.FromString(Text);
-                std::cout << "Дерево прочитано.\n";
-            } else if (Choice == 17) {
                 int Failed = RunTests();
                 ShowTestResult(Failed);
                 if (Failed != 0) {HadFailures = true;}
-            } else if (Choice == 18) {
+            } else if (Choice == 16) {
                 if (!RunPerformanceDemo(HadFailures)) {return false;}
             }
         } catch (const std::exception& Error) {

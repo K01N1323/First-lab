@@ -10,6 +10,9 @@ inline std::string TestStringMap(const std::string& value) {return "слово: 
 inline bool TestStringWhere(const std::string& value) {return value.size() >= 3;}
 inline std::string TestStringReduce(const std::string& text, const std::string& value) {return text + '[' + value + ']';}
 inline int TestStringLength(const int& sum, const std::string& value) {return sum + static_cast<int>(value.size());}
+inline int TestDoubleKeyCompare(const double& key, const double& value) {
+    return key < value ? -1 : key > value ? 1 : 0;
+}
 
 inline void TestDoubleTree(int& tests_passed, int& tests_failed) {
     BinarySearchTree<double> tree(TestTreeCompareDouble);
@@ -21,12 +24,32 @@ inline void TestDoubleTree(int& tests_passed, int& tests_failed) {
                "Double: Map меняет порядок", tests_passed, tests_failed);
     check_tree(tree.Where(TestDoubleWhere).GetCount() == 2 && tree.Reduce(TestDoubleReduce, 1.0) == 0.75,
                "Double: Where и Reduce", tests_passed, tests_failed);
-    BinarySearchTree<double> copy(TestTreeCompareDouble);
-    copy.FromString(tree.ToString());
+    BinarySearchTree<double> copy(tree);
     check_tree(copy.Contains(1.5) && (tree + copy).GetCount() == 3,
-               "Double: ввод, балансировка и объединение", tests_passed, tests_failed);
+               "Double: копирование, балансировка и объединение", tests_passed, tests_failed);
     copy.Remove(1.5);
     check_tree(tree.Contains(1.5) && !copy.Contains(1.5), "Double: независимое удаление", tests_passed, tests_failed);
+
+    double nan = std::numeric_limits<double>::quiet_NaN();
+    const BinarySearchTree<double>& constant = tree;
+    check_tree(TreeTestThrows<std::invalid_argument>([&]() {tree.Insert(nan);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {tree.Find(nan);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {constant.Find(nan);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {tree.FindByKey(nan, TestDoubleKeyCompare);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {constant.FindByKey(nan, TestDoubleKeyCompare);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {tree.Remove(nan);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {tree.GetSubtree(nan);}) &&
+                   tree.GetCount() == 3 && tree.Contains(1.5) && tree.Contains(-2.0),
+               "NaN отклонён при поиске, вставке, удалении и извлечении", tests_passed, tests_failed);
+    BinarySearchTree<double> empty(TestTreeCompareDouble);
+    check_tree(TreeTestThrows<std::invalid_argument>([&]() {empty.Insert(nan);}) &&
+                   TreeTestThrows<std::invalid_argument>([&]() {empty.Contains(nan);}) && empty.IsEmpty(),
+               "NaN отклонён и на пустом дереве", tests_passed, tests_failed);
+    double infinity = std::numeric_limits<double>::infinity();
+    tree.Insert(infinity);
+    tree.Insert(-infinity);
+    check_tree(tree.Get(0) == -infinity && tree.Get(4) == infinity && CheckTreeAVL(tree),
+               "Бесконечности сохраняют порядок числовых ключей", tests_passed, tests_failed);
 }
 
 inline void TestStringTree(int& tests_passed, int& tests_failed) {
@@ -43,10 +66,9 @@ inline void TestStringTree(int& tests_passed, int& tests_failed) {
     BinarySearchTree<std::string> subtree = tree.GetSubtree("a");
     check_tree(tree.ContainsSubtree(subtree) && subtree.GetCount() == 1,
                "Строки: извлечение и вхождение", tests_passed, tests_failed);
-    BinarySearchTree<std::string> copy(TestTreeCompareString);
-    copy.FromString(mapped.ToString());
+    BinarySearchTree<std::string> copy(mapped);
     check_tree(copy == mapped && (tree + copy).GetCount() == 6,
-               "Строки: ввод, сравнение и объединение", tests_passed, tests_failed);
+               "Строки: копирование, сравнение и объединение", tests_passed, tests_failed);
     std::ostringstream output;
     copy.Insert(std::string(1000, 'z'));
     copy.Print(output, 20);
