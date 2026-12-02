@@ -33,8 +33,8 @@ inline Result<void> ShufflePerformanceItems(DynamicArray<int>& items, unsigned i
         auto second = items.Get(other);
         if (!first) {return std::unexpected(first.error());}
         if (!second) {return std::unexpected(second.error());}
-        int value = first->get();
-        if (auto set = items.Set(index, second->get()); !set) {return set;}
+        int value = **first;
+        if (auto set = items.Set(index, **second); !set) {return set;}
         if (auto set = items.Set(other, value); !set) {return set;}
     }
     return {};
@@ -77,7 +77,7 @@ inline Result<void> MeasureTree(int count, bool Ordered, int repeat, const Perfo
     for (int index = 0; index < count; index++) {
         auto value = items->Get(index);
         if (!value) {return std::unexpected(value.error());}
-        if (auto inserted = tree.Insert(value->get()); !inserted) {return inserted;}
+        if (auto inserted = tree.Insert(**value); !inserted) {return inserted;}
     }
     auto end = std::chrono::steady_clock::now();
     if (tree.GetCount() != count) {return std::unexpected("Неверный результат вставки");}
@@ -89,8 +89,8 @@ inline Result<void> MeasureTree(int count, bool Ordered, int repeat, const Perfo
     for (int index = 0; index < count; index++) {
         auto query = queries.Get(index);
         if (!query) {return std::unexpected(query.error());}
-        auto value = tree.Find(query->get());
-        if (value) {checksum += value->get(); found++;}
+        auto value = tree.Find(**query);
+        if (value) {checksum += *value; found++;}
         if (tree.Find(count + index)) {found++;}
     }
     end = std::chrono::steady_clock::now();
@@ -102,7 +102,7 @@ inline Result<void> MeasureTree(int count, bool Ordered, int repeat, const Perfo
     for (int index = 0; index < count; index++) {
         auto query = queries.Get(index);
         if (!query) {return std::unexpected(query.error());}
-        if (auto removed = removal.Remove(query->get()); !removed) {return removed;}
+        if (auto removed = removal.Remove(**query); !removed) {return removed;}
     }
     end = std::chrono::steady_clock::now();
     if (!removal.IsEmpty()) {return std::unexpected("Неверный результат удаления");}

@@ -175,7 +175,7 @@ static Result<bool> GenerateTree(BinarySearchTree<T>& tree) {
     for (int index = 0; index < Count; index++) {
         auto item = items->Get(index);
         if (!item) {return std::unexpected(item.error());}
-        int Number = item->get();
+        int Number = **item;
         T Value{};
         if constexpr (std::is_same<T, std::string>::value) {
             std::ostringstream stream;

@@ -11,7 +11,7 @@ inline int RunArrayTests() {
     int source[] = {4, 2};
     auto array = DynamicArray<int>::Create(source).value();
     source[0] = 99;
-    check_tree(array.Get(0).value().get() == 4, "Массив владеет своей копией", passed, failed);
+    check_tree(*array.Get(0).value() == 4, "Массив владеет своей копией", passed, failed);
     check_tree(!DynamicArray<int>::Create(-1) && !array.Get(-1) && !array.Set(2, 9) &&
                !array.Resize(-1) && !array.Reserve(-1) && array.GetSize() == 2,
                "Ошибки массива возвращаются без изменения размера", passed, failed);
@@ -19,8 +19,8 @@ inline int RunArrayTests() {
     copy.Resize(4).value();
     copy.Set(0, 7).value();
     auto moved = std::move(copy);
-    check_tree(array.Get(0).value().get() == 4 && moved.Get(0).value().get() == 7 &&
-               moved.Get(3).value().get() == 0 && copy.GetSize() == 0,
+    check_tree(*array.Get(0).value() == 4 && *moved.Get(0).value() == 7 &&
+               *moved.Get(3).value() == 0 && copy.GetSize() == 0,
                "Копирование, расширение и перемещение массива", passed, failed);
     return failed;
 }

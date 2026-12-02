@@ -10,7 +10,7 @@ class ICollection : public IEnumerable<T> {
 public:
     virtual ~ICollection() override {}
 
-    virtual Result<std::reference_wrapper<const T>> Get(std::size_t index) const = 0;
+    virtual Result<const T*> Get(std::size_t index) const = 0;
     virtual int GetCount() const = 0;
 };
 

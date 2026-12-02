@@ -20,7 +20,7 @@ inline void TestDoubleTree(int& tests_passed, int& tests_failed) {
     tree.Insert(-2.0).value();
     tree.Insert(0.25).value();
     BinarySearchTree<double> mapped = tree.Map(TestDoubleMap).value();
-    check_tree(mapped.Get(0).value().get() == -3.0 && mapped.Get(2).value().get() == 4.0 && tree.GetCount() == 3,
+    check_tree(*mapped.Get(0).value() == -3.0 && *mapped.Get(2).value() == 4.0 && tree.GetCount() == 3,
                "Double: Map меняет порядок", tests_passed, tests_failed);
     check_tree(tree.Where(TestDoubleWhere).value().GetCount() == 2 && tree.Reduce(TestDoubleReduce, 1.0) == 0.75,
                "Double: Where и Reduce", tests_passed, tests_failed);
@@ -48,7 +48,7 @@ inline void TestDoubleTree(int& tests_passed, int& tests_failed) {
     double infinity = std::numeric_limits<double>::infinity();
     tree.Insert(infinity).value();
     tree.Insert(-infinity).value();
-    check_tree(tree.Get(0).value().get() == -infinity && tree.Get(4).value().get() == infinity && CheckTreeAVL(tree),
+    check_tree(*tree.Get(0).value() == -infinity && *tree.Get(4).value() == infinity && CheckTreeAVL(tree),
                "Бесконечности сохраняют порядок числовых ключей", tests_passed, tests_failed);
 }
 
@@ -58,7 +58,7 @@ inline void TestStringTree(int& tests_passed, int& tests_failed) {
     tree.Insert("a").value();
     tree.Insert("cc").value();
     BinarySearchTree<std::string> mapped = tree.Map(TestStringMap).value();
-    check_tree(mapped.Get(0).value().get() == "слово: a" && mapped.GetCount() == 3,
+    check_tree(*mapped.Get(0).value() == "слово: a" && mapped.GetCount() == 3,
                "Строки: Map", tests_passed, tests_failed);
     check_tree(tree.Where(TestStringWhere).value().GetCount() == 1 && tree.Reduce(TestStringReduce, std::string()).value() == "[a][bbb][cc]" &&
                    tree.Reduce(TestStringLength, 0) == 6,

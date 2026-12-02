@@ -22,7 +22,7 @@ inline void TestTreeBasic(int& tests_passed, int& tests_failed) {
                    !tree.Get(0),
                "Пустое дерево: удаление и индекс отклонены", tests_passed, tests_failed);
     tree.Insert(4).value();
-    check_tree(tree.GetCount() == 1 && tree.Contains(4).value() && tree.Find(4).value().get() == 4,
+    check_tree(tree.GetCount() == 1 && tree.Contains(4).value() && tree.Find(4).value() == 4,
                "Одно значение вставлено и найдено", tests_passed, tests_failed);
     check_tree(!tree.Insert(4) && tree.GetCount() == 1,
                "Повторная вставка сохраняет дерево", tests_passed, tests_failed);
@@ -35,31 +35,36 @@ inline void TestTreeBasic(int& tests_passed, int& tests_failed) {
                    !tree.FindByKey<int>(4, {}) &&
                    tree.GetCount() == 7,
                "Пустой компаратор ключа не повреждает заполненное дерево", tests_passed, tests_failed);
-    check_tree(&tree.FindByKey(4, TestTreeCompareKey).value().get() == &tree.Find(4).value().get() &&
-                   &constant.FindByKey(7, TestTreeCompareKey).value().get() == &constant.Find(7).value().get() &&
-                   !tree.FindByKey(99, TestTreeCompareKey),
+    auto found = tree.Find(4);
+    auto by_key = tree.FindByKey(7, TestTreeCompareKey);
+    check_tree(found.value() == 4 && by_key.value() == 7 && !tree.FindByKey(99, TestTreeCompareKey),
                "Поиск по ключу: найденный и отсутствующий элементы", tests_passed, tests_failed);
+    found.value() = 40;
+    by_key.value() = 70;
+    check_tree(constant.Find(4).value() == 4 && constant.FindByKey(7, TestTreeCompareKey).value() == 7,
+               "Изменение результатов поиска сохраняет исходные ключи", tests_passed, tests_failed);
     tree.Remove(1).value();
     check_tree(!tree.Contains(1).value() && tree.Contains(2).value() && tree.GetCount() == 6,
                "Удаление листа", tests_passed, tests_failed);
     tree.Remove(2).value();
-    check_tree(tree.Contains(3).value() && tree.Get(0).value().get() == 3 && tree.GetCount() == 5,
+    check_tree(tree.Contains(3).value() && *tree.Get(0).value() == 3 && tree.GetCount() == 5,
                "Удаление узла с одним ребёнком", tests_passed, tests_failed);
     tree.Remove(6).value();
     check_tree(tree.Contains(5).value() && tree.Contains(7).value() && tree.GetCount() == 4,
                "Удаление узла с двумя детьми", tests_passed, tests_failed);
     tree.Remove(4).value();
-    check_tree(!tree.Contains(4).value() && tree.GetCount() == 3 && tree.Get(0).value().get() == 3 && tree.Get(2).value().get() == 7,
+    check_tree(!tree.Contains(4).value() && tree.GetCount() == 3 && *tree.Get(0).value() == 3 && *tree.Get(2).value() == 7,
                "Удаление корня с двумя детьми", tests_passed, tests_failed);
     check_tree(TestError(tree.Remove(99), "Элемент не найден") && !tree.Contains(99).value(),
                "Отсутствующее значение отклонено", tests_passed, tests_failed);
     tree.Clear();
+    check_tree(found.value() == 40 && by_key.value() == 70, "Копии переживают очистку дерева", tests_passed, tests_failed);
     tree.Clear();
     check_tree(tree.IsEmpty(), "Повторная очистка", tests_passed, tests_failed);
     tree.Insert(1).value();
     tree.Insert(2).value();
     tree.Remove(1).value();
-    check_tree(tree.Get(0).value().get() == 2 && tree.GetCount() == 1, "Удаление корня с одним ребёнком", tests_passed, tests_failed);
+    check_tree(*tree.Get(0).value() == 2 && tree.GetCount() == 1, "Удаление корня с одним ребёнком", tests_passed, tests_failed);
 
     tree.Clear();
     int values[] = {8, 4, 12, 10, 11, 14};
@@ -67,7 +72,7 @@ inline void TestTreeBasic(int& tests_passed, int& tests_failed) {
     tree.Remove(8).value();
     bool correct = tree.GetCount() == 5;
     int remaining[] = {4, 10, 11, 12, 14};
-    for (int index = 0; index < 5; index++) {correct = correct && tree.Get(index).value().get() == remaining[index];}
+    for (int index = 0; index < 5; index++) {correct = correct && *tree.Get(index).value() == remaining[index];}
     check_tree(correct, "Преемник корня с правым ребёнком: parent сохранены", tests_passed, tests_failed);
 }
 
@@ -92,7 +97,7 @@ inline void TestTreeCopying(int& tests_passed, int& tests_failed) {
     UnqPtr<IEnumerator<int>> it(tree.GetEnumerator());
     bool correct = true;
     for (int value = 1; value <= 7; value++) {
-        if (!it->HasNext() || it->GetCurrent().value().get() != value) {correct = false; break;}
+        if (!it->HasNext() || *it->GetCurrent().value() != value) {correct = false; break;}
         it->MoveNext();
     }
     it->MoveNext();
@@ -107,7 +112,7 @@ inline void TestTreeCopying(int& tests_passed, int& tests_failed) {
     check_tree(!it->HasNext(), "Перечислитель пустого дерева", tests_passed, tests_failed);
     tree.Insert(5).value();
     it = tree.GetEnumerator();
-    check_tree(it->TryGetCurrentItem(value) && value == 5 && it->GetCurrentItem().value().get() == 5 && !it->Next(),
+    check_tree(it->TryGetCurrentItem(value) && value == 5 && *it->GetCurrentItem().value() == 5 && !it->Next(),
                "Адаптеры IEnumerator на одном элементе", tests_passed, tests_failed);
 }
 
@@ -116,7 +121,7 @@ inline void TestTreeFunctions(int& tests_passed, int& tests_failed) {
     BinarySearchTree<int> original(tree);
     BinarySearchTree<int> mapped = tree.Map(TestTreeNegate).value();
     bool correct = mapped.GetCount() == 7;
-    for (int index = 0; index < 7; index++) {correct = correct && mapped.Get(index).value().get() == index - 7;}
+    for (int index = 0; index < 7; index++) {correct = correct && *mapped.Get(index).value() == index - 7;}
     check_tree(correct && TestTreeHeight(mapped) == 3,
                "Map восстанавливает порядок и не строит цепочку", tests_passed, tests_failed);
     mapped.Remove(-1).value();
@@ -124,7 +129,7 @@ inline void TestTreeFunctions(int& tests_passed, int& tests_failed) {
     check_tree(!tree.Map(TestTreeConstant) && tree == original,
                "Map отклоняет эквивалентные результаты", tests_passed, tests_failed);
     BinarySearchTree<int> filtered = tree.Where(TestTreeEven).value();
-    check_tree(filtered.GetCount() == 3 && filtered.Get(0).value().get() == 2 && filtered.Get(2).value().get() == 6,
+    check_tree(filtered.GetCount() == 3 && *filtered.Get(0).value() == 2 && *filtered.Get(2).value() == 6,
                "Where отбирает подходящие значения", tests_passed, tests_failed);
     filtered.Clear();
     check_tree(tree == original && tree.Where(TestTreeAll).value().GetCount() == 7 && tree.Where(TestTreeNone).value().IsEmpty(),
@@ -176,6 +181,16 @@ inline void TestTreeSubtrees(int& tests_passed, int& tests_failed) {
     check_tree(!tree.ContainsSubtree(subtree), "Отсутствующий корень поддерева", tests_passed, tests_failed);
 }
 
+inline const int* TestTreeValueAddress(const BinarySearchTree<int>& tree, int key) {
+    auto it = tree.GetEnumerator();
+    while (it->HasNext()) {
+        const int* value = it->GetCurrent().value();
+        if (*value == key) {return value;}
+        it->MoveNext();
+    }
+    return nullptr;
+}
+
 inline void TestTreeRotations(int& tests_passed, int& tests_failed) {
     int values[][3] = {{3, 2, 1}, {1, 2, 3}, {3, 1, 2}, {1, 3, 2}};
     std::string_view names[] = {"LL: правый поворот", "RR: левый поворот", "LR: двойной поворот", "RL: двойной поворот"};
@@ -186,11 +201,11 @@ inline void TestTreeRotations(int& tests_passed, int& tests_failed) {
         BinarySearchTree<int> tree(TestTreeCompareInt);
         tree.Insert(values[number][0]).value();
         tree.Insert(values[number][1]).value();
-        auto first = tree.Find(values[number][0]).value();
-        auto second = tree.Find(values[number][1]).value();
+        const int* first = TestTreeValueAddress(tree, values[number][0]);
+        const int* second = TestTreeValueAddress(tree, values[number][1]);
         tree.Insert(values[number][2]).value();
         check_tree(tree == expected && CheckTreeAVL(tree), names[number], tests_passed, tests_failed);
-        check_tree(&tree.Find(values[number][0]).value().get() == &first.get() && &tree.Find(values[number][1]).value().get() == &second.get(),
+        check_tree(TestTreeValueAddress(tree, values[number][0]) == first && TestTreeValueAddress(tree, values[number][1]) == second,
                    "Поворот сохраняет сами узлы", tests_passed, tests_failed);
     }
 }
@@ -214,10 +229,10 @@ inline void TestTreeDeletion(int& tests_passed, int& tests_failed) {
 
     BinarySearchTree<int> tree(TestTreeCompareInt);
     for (int value : {8, 4, 12, 2, 6, 10, 14, 11, 13, 15}) {tree.Insert(value).value();}
-    auto successor = tree.Find(10).value();
-    auto child = tree.Find(11).value();
+    const int* successor = TestTreeValueAddress(tree, 10);
+    const int* child = TestTreeValueAddress(tree, 11);
     tree.Remove(8).value();
-    check_tree(CheckTreeAVL(tree) && tree.GetCount() == 9 && &tree.Find(10).value().get() == &successor.get() && &tree.Find(11).value().get() == &child.get(),
+    check_tree(CheckTreeAVL(tree) && tree.GetCount() == 9 && TestTreeValueAddress(tree, 10) == successor && TestTreeValueAddress(tree, 11) == child,
                "Удаление корня: глубокий преемник с правым ребёнком", tests_passed, tests_failed);
     tree.Remove(2).value();
     tree.Remove(6).value();
@@ -247,12 +262,12 @@ inline void TestTreeAVL(int& tests_passed, int& tests_failed) {
 
     const int count = 30000;
     bool correct = true;
-    auto address = tree.Find(0).value();
+    const int* address = TestTreeValueAddress(tree, 0);
     for (int value = 1; value < count; value++) {
         tree.Insert(value).value();
         if (value % 1000 == 0 && !CheckTreeAVL(tree)) {correct = false; break;}
     }
-    check_tree(correct && tree.GetCount() == count && CheckTreeAVL(tree) && TestTreeHeight(tree) <= 22 && &tree.Find(0).value().get() == &address.get(),
+    check_tree(correct && tree.GetCount() == count && CheckTreeAVL(tree) && TestTreeHeight(tree) <= 22 && TestTreeValueAddress(tree, 0) == address,
                "Возрастающая вставка: небольшая высота, AVL и сохранение узлов", tests_passed, tests_failed);
     if (!correct) {return;}
 
@@ -263,7 +278,7 @@ inline void TestTreeAVL(int& tests_passed, int& tests_failed) {
 
     UnqPtr<IEnumerator<int>> it(tree.GetEnumerator());
     for (int value = 0; value < count; value++) {
-        if (!it->HasNext() || it->GetCurrent().value().get() != value) {correct = false; break;}
+        if (!it->HasNext() || *it->GetCurrent().value() != value) {correct = false; break;}
         it->MoveNext();
     }
     check_tree(correct && !it->HasNext(), "Возрастающая вставка: порядок перечислителя и parent", tests_passed, tests_failed);
@@ -316,7 +331,7 @@ inline void TestTreeMixedOperations(int& tests_passed, int& tests_failed) {
         UnqPtr<IEnumerator<int>> it(tree.GetEnumerator());
         for (int item = 0; item < 128; item++) {
             if (present[item]) {
-                if (!it->HasNext() || it->GetCurrent().value().get() != item) {correct = false; break;}
+                if (!it->HasNext() || *it->GetCurrent().value() != item) {correct = false; break;}
                 it->MoveNext();
             }
         }
@@ -356,14 +371,14 @@ inline bool TestTreeThrowCompare(const int& first, const int& second) {
 
 inline void TestTreeInterfaces(int& tests_passed, int& tests_failed) {
     UnqPtr<ICollection<int>> collection(new BinarySearchTree<int>(MakeTestTree()));
-    check_tree(collection->GetCount() == 7 && collection->Get(0).value().get() == 1 && collection->Get(6).value().get() == 7,
+    check_tree(collection->GetCount() == 7 && *collection->Get(0).value() == 1 && *collection->Get(6).value() == 7,
                "ICollection: индекс и размер", tests_passed, tests_failed);
     check_tree(!collection->Get(7) &&
                    !collection->Get(static_cast<std::size_t>(-1)),
                "ICollection: неверные индексы", tests_passed, tests_failed);
     const IEnumerable<int>& enumerable = *collection;
     UnqPtr<IEnumerator<int>> it(enumerable.GetEnumerator());
-    check_tree(it->HasNext() && it->GetCurrent().value().get() == 1, "IEnumerable: контракт ЛКП", tests_passed, tests_failed);
+    check_tree(it->HasNext() && *it->GetCurrent().value() == 1, "IEnumerable: контракт ЛКП", tests_passed, tests_failed);
     BinarySearchTree<int> first = MakeTestTree();
     BinarySearchTree<int> second(TestTreeCompareInt);
     for (int value : {3, 2, 5, 1, 4, 6, 7}) {second.Insert(value).value();}
@@ -383,8 +398,8 @@ inline void TestTreeInterfaces(int& tests_passed, int& tests_failed) {
     reverse.Insert(1).value();
     reverse.Insert(3).value();
     BinarySearchTree<int> reverse_copy(reverse);
-    check_tree(reverse.Get(0).value().get() == 3 && reverse_copy == reverse && reverse.Map(TestTreeNegate).value().Get(0).value().get() == -1 &&
-                   reverse.Where(TestTreeAll).value().Get(0).value().get() == 3 && (reverse + reverse_copy).value().GetCount() == 3,
+    check_tree(*reverse.Get(0).value() == 3 && reverse_copy == reverse && *reverse.Map(TestTreeNegate).value().Get(0).value() == -1 &&
+                   *reverse.Where(TestTreeAll).value().Get(0).value() == 3 && (reverse + reverse_copy).value().GetCount() == 3,
                "Обратный компаратор: балансировка, копирование, функции и объединение", tests_passed, tests_failed);
 
     {
@@ -393,7 +408,7 @@ inline void TestTreeInterfaces(int& tests_passed, int& tests_failed) {
         custom.Insert(TreeTestValue(1)).value();
         custom.Insert(TreeTestValue(3)).value();
         BinarySearchTree<TreeTestValue> mapped = custom.Map(TestTreeMapValue).value();
-        check_tree(mapped.Get(0).value().get().key == -3 && custom.Reduce(TestTreeReduceValue, 0) == 6 && custom.GetSubtree(TreeTestValue(2)).value().GetCount() == 3,
+        check_tree(mapped.Get(0).value()->key == -3 && custom.Reduce(TestTreeReduceValue, 0) == 6 && custom.GetSubtree(TreeTestValue(2)).value().GetCount() == 3,
                    "Тип без конструктора по умолчанию и текстовых операторов", tests_passed, tests_failed);
         BinarySearchTree<TreeTestValue> copy(custom);
         int before = TreeTestValue::alive;
@@ -436,7 +451,7 @@ inline int run_binary_search_tree_tests() {
     int tests_passed = 0;
     int tests_failed = 0;
     std::cout << "\nТестирование BinarySearchTree\n";
-    std::reference_wrapper<void(int&, int&)> tests[] = {TestTreeBasic, TestTreeCopying, TestTreeFunctions, TestTreeSubtrees,
+    void (*const tests[])(int&, int&) = {TestTreeBasic, TestTreeCopying, TestTreeFunctions, TestTreeSubtrees,
                                  TestTreeRotations, TestTreeDeletion, TestTreeAVL, TestTreeMixedOperations, TestTreeInterfaces};
     std::string_view names[] = {"Базовые операции", "Копирование и перечислитель", "Map, Where, Reduce", "Поддеревья",
                            "Повороты", "AVL-удаление", "AVL на возрастающих данных",

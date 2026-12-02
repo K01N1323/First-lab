@@ -1,7 +1,7 @@
 #ifndef DYNAMICARRAY_HPP
 #define DYNAMICARRAY_HPP
 
-#include <functional>
+#include <memory>
 #include <limits>
 #include <span>
 #include <utility>
@@ -62,9 +62,9 @@ public:
 
     int GetSize() const {return size;}
 
-    [[nodiscard]] Result<std::reference_wrapper<const T>> Get(int index) const {
+    [[nodiscard]] Result<const T*> Get(int index) const {
         if (index < 0 || index >= size) {return std::unexpected("Индекс невалиден");}
-        return std::cref(items[index]);
+        return std::addressof(items[index]);
     }
 
     [[nodiscard]] Result<void> Set(int index, const T& value) {
