@@ -2,43 +2,53 @@
 #include "Tests/Tests.hpp"
 #include "Tests/PerformanceTests.hpp"
 
+#include <charconv>
 #include <iostream>
-#include <string>
+#include <string_view>
 
-static int ReadArgument(const char* Text) {
-    std::string value(Text);
-    std::size_t position = 0;
-    int result = std::stoi(value, &position);
-    if (position != value.size()) {throw std::invalid_argument("Неверный числовой параметр");}
-    return result;
+static Result<void> ReadOption(PerformanceOptions& options, std::string_view name, std::string_view text) {
+    if (name == "--csv") {options.CsvPath = text; return {};}
+    if (name != "--max" && name != "--ordered-limit" && name != "--repeats" && name != "--seed") {
+        return std::unexpected("Неизвестный параметр измерений");
+    }
+
+    int number = 0;
+    if (!text.empty() && text.front() == '+') {
+        text.remove_prefix(1);
+        if (!text.empty() && text.front() == '-') {return std::unexpected("Неверный числовой параметр");}
+    }
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+    if (error != std::errc{} || end != text.data() + text.size()) {
+        return std::unexpected("Неверный числовой параметр");
+    }
+
+    if (name == "--max") {options.MaxCount = number;}
+    else if (name == "--ordered-limit") {options.OrderedLimit = number;}
+    else if (name == "--repeats") {options.Repeats = number;}
+    else {
+        if (number < 0) {return std::unexpected("Seed не может быть отрицательным");}
+        options.Seed = static_cast<unsigned int>(number);
+    }
+    return {};
 }
 
 int main(int argc, char* argv[]) {
     if (argc == 1) {return RunMenu();}
-    if (argc == 2 && std::string(argv[1]) == "--test") {return RunTests() == 0 ? 0 : 1;}
-    if (argc >= 2 && std::string(argv[1]) == "--performance") {
+    if (argc == 2 && std::string_view(argv[1]) == "--test") {return RunTests() == 0 ? 0 : 1;}
+    if (argc >= 2 && std::string_view(argv[1]) == "--performance") {
         PerformanceOptions options;
-        try {
-            for (int index = 2; index < argc; index += 2) {
-                if (index + 1 == argc) {throw std::invalid_argument("Не задано значение параметра");}
-                std::string name(argv[index]);
-                if (name == "--max") {options.MaxCount = ReadArgument(argv[index + 1]);}
-                else if (name == "--ordered-limit") {options.OrderedLimit = ReadArgument(argv[index + 1]);}
-                else if (name == "--repeats") {options.Repeats = ReadArgument(argv[index + 1]);}
-                else if (name == "--seed") {
-                    int seed = ReadArgument(argv[index + 1]);
-                    if (seed < 0) {throw std::invalid_argument("Seed не может быть отрицательным");}
-                    options.Seed = static_cast<unsigned int>(seed);
-                }
-                else if (name == "--csv") {options.CsvPath = argv[index + 1];}
-                else {throw std::invalid_argument("Неизвестный параметр измерений");}
+        for (int index = 2; index < argc; index += 2) {
+            if (index + 1 == argc) {
+                std::cerr << "Ошибка: не задано значение параметра\n";
+                return 1;
             }
-            if (options.OrderedLimit > options.MaxCount) {options.OrderedLimit = options.MaxCount;}
-            return run_performance_tests(options);
-        } catch (const std::exception& Error) {
-            std::cerr << "Ошибка: " << Error.what() << "\n";
-            return 1;
+            if (auto read = ReadOption(options, argv[index], argv[index + 1]); !read) {
+                std::cerr << "Ошибка: " << read.error() << '\n';
+                return 1;
+            }
         }
+        if (options.OrderedLimit > options.MaxCount) {options.OrderedLimit = options.MaxCount;}
+        return run_performance_tests(options);
     }
 
     std::cerr << "Использование: " << argv[0] << " [--test | --performance [--max N] [--ordered-limit N] [--repeats N] [--seed N] [--csv путь]]\n";

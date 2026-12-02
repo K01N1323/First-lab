@@ -1,218 +1,166 @@
 #ifndef BINARY_SEARCH_TREE_HPP
 #define BINARY_SEARCH_TREE_HPP
 
-#include <limits>
-#include <stdexcept>
-#include <string>
-#include <sstream>
-#include <iomanip>
-#include <type_traits>
 #include <cmath>
+#include <functional>
+#include <iomanip>
+#include <limits>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <type_traits>
+#include <utility>
 
 #include "Sequences/ICollection.hpp"
 
 template <typename T>
 class BinarySearchTree : public ICollection<T> {
 private:
+    using Comparator = bool(const T&, const T&);
+    struct Node;
+    using Owner = UnqPtr<Node>;
+    using Parent = std::optional<std::reference_wrapper<Node>>;
+    using Position = std::optional<std::reference_wrapper<const Node>>;
+
     struct Node {
         T data;
-        Node* left;
-        Node* right;
-        Node* parent;
-        int height;
+        Owner left;
+        Owner right;
+        Parent parent;
+        int height = 1;
 
-        explicit Node(const T& value, Node* ParentNode = nullptr): data(value), left(nullptr), right(nullptr), parent(ParentNode), height(1) {}
+        explicit Node(const T& value, Parent ParentNode): data(value), parent(ParentNode) {}
     };
 
-    Node* root;
-    int size;
-    bool (*compare)(const T&, const T&);
+    Owner root;
+    int size = 0;
+    std::reference_wrapper<Comparator> compare;
 
     template <typename TValue>
-    static void CheckValue(const TValue& item) {
-        if constexpr (std::is_floating_point<TValue>::value) {
-            if (std::isnan(item)) {throw std::invalid_argument("NaN нельзя использовать как ключ дерева");}
-        }
+    static bool IsValidKey(const TValue& item) {
+        if constexpr (std::is_floating_point_v<TValue>) {return !std::isnan(item);}
+        return true;
     }
 
-    bool Less(const T& first, const T& second) const {
-        return compare(first, second);
+    // Пустая позиция используется только для чтения и не владеет узлом.
+    static Position Observe(const Owner& link) {
+        if (link) {return std::cref(*link);}
+        return std::nullopt;
     }
 
-    int GetHeight(const Node* node) const {return node == nullptr ? 0 : node->height;}
+    static int GetHeight(const Owner& link) {return link ? link->height : 0;}
 
-    void UpdateHeight(Node* node) {
-        int LeftHeight = GetHeight(node->left);
-        int RightHeight = GetHeight(node->right);
-        node->height = (LeftHeight > RightHeight ? LeftHeight : RightHeight) + 1;
+    static void UpdateHeight(Node& node) {
+        int LeftHeight = GetHeight(node.left);
+        int RightHeight = GetHeight(node.right);
+        node.height = (LeftHeight > RightHeight ? LeftHeight : RightHeight) + 1;
     }
 
-    Node* RotateLeft(Node* node) {
-        Node* NewRoot = node->right;
-        Node* ParentNode = node->parent;
-
-        node->right = NewRoot->left;
-        if (node->right != nullptr) {node->right->parent = node;}
-
-        NewRoot->left = node;
-        NewRoot->parent = ParentNode;
-        node->parent = NewRoot;
-
-        if (ParentNode == nullptr) {root = NewRoot;}
-        else if (ParentNode->left == node) {ParentNode->left = NewRoot;}
-        else {ParentNode->right = NewRoot;}
-
-        UpdateHeight(node);
-        UpdateHeight(NewRoot);
-        return NewRoot;
+    Owner& GetOwner(Node& node) {
+        if (!node.parent) {return root;}
+        Node& parent = node.parent->get();
+        return parent.left && &*parent.left == &node ? parent.left : parent.right;
     }
 
-    Node* RotateRight(Node* node) {
-        Node* NewRoot = node->left;
-        Node* ParentNode = node->parent;
+    static void RotateLeft(Owner& link) {
+        Owner node = std::move(link);
+        Owner NewRoot = std::move(node->right);
 
-        node->left = NewRoot->right;
-        if (node->left != nullptr) {node->left->parent = node;}
+        node->right = std::move(NewRoot->left);
+        if (node->right) {node->right->parent = std::ref(*node);}
 
-        NewRoot->right = node;
-        NewRoot->parent = ParentNode;
-        node->parent = NewRoot;
-
-        if (ParentNode == nullptr) {root = NewRoot;}
-        else if (ParentNode->left == node) {ParentNode->left = NewRoot;}
-        else {ParentNode->right = NewRoot;}
-
-        UpdateHeight(node);
-        UpdateHeight(NewRoot);
-        return NewRoot;
+        NewRoot->parent = node->parent;
+        node->parent = std::ref(*NewRoot);
+        UpdateHeight(*node);
+        NewRoot->left = std::move(node);
+        UpdateHeight(*NewRoot);
+        link = std::move(NewRoot);
     }
 
-    Node* BalanceNode(Node* node) {
-        UpdateHeight(node);
-        int BalanceValue = GetHeight(node->left) - GetHeight(node->right);
+    static void RotateRight(Owner& link) {
+        Owner node = std::move(link);
+        Owner NewRoot = std::move(node->left);
+
+        node->left = std::move(NewRoot->right);
+        if (node->left) {node->left->parent = std::ref(*node);}
+
+        NewRoot->parent = node->parent;
+        node->parent = std::ref(*NewRoot);
+        UpdateHeight(*node);
+        NewRoot->right = std::move(node);
+        UpdateHeight(*NewRoot);
+        link = std::move(NewRoot);
+    }
+
+    static void BalanceNode(Owner& link) {
+        UpdateHeight(*link);
+        int BalanceValue = GetHeight(link->left) - GetHeight(link->right);
 
         if (BalanceValue > 1) {
-            if (GetHeight(node->left->left) < GetHeight(node->left->right)) {RotateLeft(node->left);}
-            return RotateRight(node);
+            if (GetHeight(link->left->left) < GetHeight(link->left->right)) {RotateLeft(link->left);}
+            RotateRight(link);
         }
-        if (BalanceValue < -1) {
-            if (GetHeight(node->right->right) < GetHeight(node->right->left)) {RotateRight(node->right);}
-            return RotateLeft(node);
-        }
-
-        return node;
-    }
-
-    void BalanceToRoot(Node* node) {
-        while (node != nullptr) {
-            node = BalanceNode(node)->parent;
+        else if (BalanceValue < -1) {
+            if (GetHeight(link->right->right) < GetHeight(link->right->left)) {RotateRight(link->right);}
+            RotateLeft(link);
         }
     }
 
-    Node** FindNode(const T& item) {
-        CheckValue(item);
-        Node** CurrentNode = &root;
-
-        while (*CurrentNode != nullptr) {
-            Node* node = *CurrentNode;
-
-            if (Less(item, node->data)) {
-                CurrentNode = &(node->left);
-            }
-            else if (Less(node->data, item)) {
-                CurrentNode = &(node->right);
-            }
-            else {
-                return CurrentNode;
-            }
-        }
-
-        return nullptr;
-    }
-
-    Node** FindMin(Node** node) {
-        if (node == nullptr || *node == nullptr) {return nullptr;}
-
-        while ((*node)->left != nullptr) {
-            node = &((*node)->left);
-        }
-
-        return node;
-    }
-
-    void DeleteSubtree(Node* node) noexcept {
-        Node* CurrentNode = node;
-
-        while (CurrentNode != nullptr) {
-            if (CurrentNode->left != nullptr) {
-                CurrentNode = CurrentNode->left;
-            }
-            else if (CurrentNode->right != nullptr) {
-                CurrentNode = CurrentNode->right;
-            }
-            else {
-                Node* ParentNode = CurrentNode == node ? nullptr : CurrentNode->parent;
-
-                if (ParentNode != nullptr) {
-                    if (ParentNode->left == CurrentNode) {ParentNode->left = nullptr;}
-                    else {ParentNode->right = nullptr;}
-                }
-
-                delete CurrentNode;
-                CurrentNode = ParentNode;
-            }
+    void BalanceToRoot(Parent node) {
+        while (node) {
+            Owner& link = GetOwner(node->get());
+            BalanceNode(link);
+            node = link->parent;
         }
     }
 
-    Node* CopySubtree(const Node* node) {
-        if (node == nullptr) {return nullptr;}
-
-        Node* NewRoot = new Node(node->data);
-        NewRoot->height = node->height;
-        const Node* SourceNode = node;
-        Node* TargetNode = NewRoot;
-
-        try {
-            while (true) {
-                if (SourceNode->left != nullptr && TargetNode->left == nullptr) {
-                    TargetNode->left = new Node(SourceNode->left->data, TargetNode);
-
-                    SourceNode = SourceNode->left;
-                    TargetNode = TargetNode->left;
-                    TargetNode->height = SourceNode->height;
-                }
-                else if (SourceNode->right != nullptr && TargetNode->right == nullptr) {
-                    TargetNode->right = new Node(SourceNode->right->data, TargetNode);
-
-                    SourceNode = SourceNode->right;
-                    TargetNode = TargetNode->right;
-                    TargetNode->height = SourceNode->height;
-                }
-                else {
-                    if (SourceNode == node) {break;}
-
-                    SourceNode = SourceNode->parent;
-                    TargetNode = TargetNode->parent;
-                }
-            }
+    // Возвращаю место ключа: владельца найденного узла или пустую ветвь.
+    Owner& FindLink(const T& item, Parent& parent) {
+        std::reference_wrapper<Owner> link = root;
+        while (link.get()) {
+            Node& node = *link.get();
+            if (compare(item, node.data)) {link = node.left;}
+            else if (compare(node.data, item)) {link = node.right;}
+            else {break;}
+            parent = std::ref(node);
         }
-        catch (...) {
-            DeleteSubtree(NewRoot);
-            throw;
-        }
-
-        return NewRoot;
+        return link.get();
     }
 
-    bool EqualSubtrees(const Node* first, const Node* second) const {
-        if (first == nullptr || second == nullptr) {return first == second;}
-        if (Less(first->data, second->data) || Less(second->data, first->data)) {return false;}
+    template <typename TLink, typename TKey, typename TCompare>
+    static TLink& FindWith(TLink& Start, const TKey& key, const TCompare& comparator) {
+        std::reference_wrapper<TLink> link = Start;
+        while (link.get()) {
+            const Node& node = *link.get();
+            int Order = comparator(key, node.data);
+            if (Order == 0) {break;}
+            link = Order < 0 ? link.get()->left : link.get()->right;
+        }
+        return link.get();
+    }
 
+    int CompareKey(const T& key, const T& value) const {
+        if (compare(key, value)) {return -1;}
+        if (compare(value, key)) {return 1;}
+        return 0;
+    }
+
+    static Owner CopySubtree(const Node& node, Parent parent = {}) {
+        Owner copy(new Node(node.data, parent));
+        copy->height = node.height;
+        if (node.left) {copy->left = CopySubtree(*node.left, std::ref(*copy));}
+        if (node.right) {copy->right = CopySubtree(*node.right, std::ref(*copy));}
+        return copy;
+    }
+
+    bool EqualSubtrees(const Owner& first, const Owner& second) const {
+        if (!first || !second) {return !first && !second;}
+        if (compare(first->data, second->data) || compare(second->data, first->data)) {return false;}
         return EqualSubtrees(first->left, second->left) && EqualSubtrees(first->right, second->right);
     }
 
     static std::string WriteValue(const T& item) {
-        if constexpr (std::is_same<T, std::string>::value) {
+        if constexpr (std::is_same_v<T, std::string>) {
             return item;
         }
         else {
@@ -222,361 +170,266 @@ private:
         }
     }
 
-    void PrintSubtree(const Node* node, std::ostream& stream, int depth, char name, int& remaining) const {
+    static void PrintSubtree(const Owner& link, std::ostream& stream, int depth, char name, int& remaining) {
         if (remaining <= 0) {return;}
         remaining--;
 
         for (int level = 0; level < depth; level++) {stream << "  ";}
         stream << (name == 'K' ? "К" : name == 'L' ? "Л" : "П") << ": ";
-        if (node == nullptr) {stream << "#\n"; return;}
+        if (!link) {stream << "#\n"; return;}
 
-        stream << std::quoted(WriteValue(node->data)) << "\n";
-        PrintSubtree(node->left, stream, depth + 1, 'L', remaining);
-        PrintSubtree(node->right, stream, depth + 1, 'R', remaining);
+        stream << std::quoted(WriteValue(link->data)) << "\n";
+        PrintSubtree(link->left, stream, depth + 1, 'L', remaining);
+        PrintSubtree(link->right, stream, depth + 1, 'R', remaining);
     }
 
     class TreeEnumerator : public IEnumerator<T> {
     private:
-        const Node* CurrentNode;
+        Position CurrentNode;
 
-    public:
-        explicit TreeEnumerator(const BinarySearchTree<T>& tree): CurrentNode(tree.root) {
-            if (CurrentNode != nullptr) {
-                while (CurrentNode->left != nullptr) {
-                    CurrentNode = CurrentNode->left;
-                }
-            }
+        void GoLeft() {
+            while (CurrentNode && CurrentNode->get().left) {CurrentNode = Observe(CurrentNode->get().left);}
         }
 
-        const T& GetCurrent() const override {
-            if (!HasNext()) {
-                throw std::out_of_range("Перечислитель находится за границами дерева");
-            }
+    public:
+        explicit TreeEnumerator(const BinarySearchTree<T>& tree): CurrentNode(Observe(tree.root)) {GoLeft();}
 
-            return CurrentNode->data;
+        Result<std::reference_wrapper<const T>> GetCurrent() const override {
+            if (!CurrentNode) {return std::unexpected("Перечислитель находится за границами дерева");}
+            return std::cref(CurrentNode->get().data);
         }
 
         void MoveNext() override {
-            if (!HasNext()) {return;}
-
-            if (CurrentNode->right != nullptr) {
-                CurrentNode = CurrentNode->right;
-
-                while (CurrentNode->left != nullptr) {
-                    CurrentNode = CurrentNode->left;
+            if (!CurrentNode) {return;}
+            const Node& node = CurrentNode->get();
+            if (node.right) {
+                CurrentNode = Observe(node.right);
+                GoLeft();
+            } else {
+                Parent parent = node.parent;
+                while (parent && parent->get().right && &*parent->get().right == &CurrentNode->get()) {
+                    CurrentNode = std::cref(parent->get());
+                    parent = parent->get().parent;
                 }
-            }
-            else {
-                const Node* ParentNode = CurrentNode->parent;
-
-                while (ParentNode != nullptr && CurrentNode == ParentNode->right) {
-                    CurrentNode = ParentNode;
-                    ParentNode = ParentNode->parent;
-                }
-
-                CurrentNode = ParentNode;
+                if (parent) {CurrentNode = std::cref(parent->get());}
+                else {CurrentNode.reset();}
             }
         }
 
-        bool HasNext() const override {
-            return CurrentNode != nullptr;
-        }
+        bool HasNext() const override {return CurrentNode.has_value();}
     };
 
 public:
-    explicit BinarySearchTree(bool (*comparator)(const T&, const T&)): root(nullptr), size(0), compare(comparator) {
-        if (compare == nullptr) {
-            throw std::invalid_argument("Компаратор не может быть пустым");
+    explicit BinarySearchTree(Comparator& comparator) noexcept: compare(comparator) {}
+
+    BinarySearchTree(const BinarySearchTree& other): size(other.size), compare(other.compare) {
+        if (other.root) {root = CopySubtree(*other.root);}
+    }
+
+    BinarySearchTree(BinarySearchTree&& other) noexcept:
+        root(std::move(other.root)), size(std::exchange(other.size, 0)), compare(other.compare) {}
+
+    BinarySearchTree& operator=(const BinarySearchTree& other) {
+        if (this != &other) {
+            BinarySearchTree copy(other);
+            *this = std::move(copy);
         }
-    }
-
-    BinarySearchTree(const BinarySearchTree<T>& other): root(nullptr), size(0), compare(other.compare) {
-        root = CopySubtree(other.root);
-        size = other.size;
-    }
-
-    BinarySearchTree(BinarySearchTree<T>&& other) noexcept: root(other.root), size(other.size), compare(other.compare) {
-        other.root = nullptr;
-        other.size = 0;
-    }
-
-    BinarySearchTree<T>& operator=(const BinarySearchTree<T>& other) {
-        if (this == &other) {return *this;}
-
-        Node* NewRoot = CopySubtree(other.root);
-
-        DeleteSubtree(root);
-
-        root = NewRoot;
-        size = other.size;
-        compare = other.compare;
-
         return *this;
     }
 
-    BinarySearchTree<T>& operator=(BinarySearchTree<T>&& other) noexcept {
-        if (this == &other) {return *this;}
-
-        DeleteSubtree(root);
-
-        root = other.root;
-        size = other.size;
-        compare = other.compare;
-
-        other.root = nullptr;
-        other.size = 0;
-
+    BinarySearchTree& operator=(BinarySearchTree&& other) noexcept {
+        if (this != &other) {
+            root = std::move(other.root);
+            size = std::exchange(other.size, 0);
+            compare = other.compare;
+        }
         return *this;
-    }
-
-    ~BinarySearchTree() override {
-        this->Clear();
     }
 
     int GetCount() const override {return size;}
     bool IsEmpty() const {return size == 0;}
-    bool Contains(const T& item) const {return this->Find(item) != nullptr;}
 
-    const T* Find(const T& item) const {
-        CheckValue(item);
-        const Node* CurrentNode = root;
-
-        while (CurrentNode != nullptr) {
-            if (Less(item, CurrentNode->data)) {
-                CurrentNode = CurrentNode->left;
-            }
-            else if (Less(CurrentNode->data, item)) {
-                CurrentNode = CurrentNode->right;
-            }
-            else {
-                return &(CurrentNode->data);
-            }
-        }
-
-        return nullptr;
+    [[nodiscard]] Result<bool> Contains(const T& item) const {
+        if (!IsValidKey(item)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        return static_cast<bool>(FindWith(root, item,
+            [this](const T& key, const T& value) {return CompareKey(key, value);}));
     }
 
-    T* Find(const T& item) {
-        const BinarySearchTree<T>& tree = *this;
-        return const_cast<T*>(tree.Find(item));
+    [[nodiscard]] Result<std::reference_wrapper<const T>> Find(const T& item) const {
+        if (!IsValidKey(item)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        const Owner& node = FindWith(root, item, [this](const T& key, const T& value) {return CompareKey(key, value);});
+        if (!node) {return std::unexpected("Элемент не найден");}
+        return std::cref(node->data);
     }
+
+    [[nodiscard]] Result<std::reference_wrapper<T>> Find(const T& item) {
+        if (!IsValidKey(item)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        Parent parent;
+        Owner& node = FindLink(item, parent);
+        if (!node) {return std::unexpected("Элемент не найден");}
+        return std::ref(node->data);
+    }
+
+    template <typename TKey>
+    using KeyComparator = std::function<int(const TKey&, const T&)>;
 
     // Ищу по ключу без создания временного значения T.
     template <typename TKey>
-    const T* FindByKey(const TKey& key, int (*keyComparator)(const TKey&, const T&)) const {
-        if (keyComparator == nullptr) {throw std::invalid_argument("Компаратор ключа не может быть пустым");}
-        CheckValue(key);
-        const Node* CurrentNode = root;
-
-        while (CurrentNode != nullptr) {
-            int Order = keyComparator(key, CurrentNode->data);
-
-            if (Order < 0) {CurrentNode = CurrentNode->left;}
-            else if (Order > 0) {CurrentNode = CurrentNode->right;}
-            else {return &(CurrentNode->data);}
-        }
-
-        return nullptr;
+    [[nodiscard]] Result<std::reference_wrapper<const T>> FindByKey(const TKey& key, const std::type_identity_t<KeyComparator<TKey>>& comparator) const {
+        if (!comparator) {return std::unexpected("Компаратор ключа не может быть пустым");}
+        if (!IsValidKey(key)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        const Owner& node = FindWith(root, key, comparator);
+        if (!node) {return std::unexpected("Элемент не найден");}
+        return std::cref(node->data);
     }
 
     template <typename TKey>
-    T* FindByKey(const TKey& key, int (*keyComparator)(const TKey&, const T&)) {
-        const BinarySearchTree<T>& tree = *this;
-        return const_cast<T*>(tree.FindByKey(key, keyComparator));
+    [[nodiscard]] Result<std::reference_wrapper<T>> FindByKey(const TKey& key, const std::type_identity_t<KeyComparator<TKey>>& comparator) {
+        if (!comparator) {return std::unexpected("Компаратор ключа не может быть пустым");}
+        if (!IsValidKey(key)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        Owner& node = FindWith(root, key, comparator);
+        if (!node) {return std::unexpected("Элемент не найден");}
+        return std::ref(node->data);
     }
 
-    void Insert(const T& item) {
-        CheckValue(item);
-        Node** CurrentNode = &root;
-        Node* ParentNode = nullptr;
+    [[nodiscard]] Result<void> Insert(const T& item) {
+        if (!IsValidKey(item)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        Parent parent;
+        Owner& link = FindLink(item, parent);
+        if (link) {return std::unexpected("Данные с таким ключом уже содержатся в дереве");}
+        if (size == std::numeric_limits<int>::max()) {return std::unexpected("Превышен максимальный размер дерева");}
 
-        while (*CurrentNode != nullptr) {
-            ParentNode = *CurrentNode;
-
-            if (Less(item, ParentNode->data)) {
-                CurrentNode = &(ParentNode->left);
-            }
-            else if (Less(ParentNode->data, item)) {
-                CurrentNode = &(ParentNode->right);
-            }
-            else {
-                throw std::invalid_argument("Данные с таким ключом уже содержатся в дереве");
-            }
-        }
-
-        if (size == std::numeric_limits<int>::max()) {
-            throw std::length_error("Превышен максимальный размер дерева");
-        }
-
-        *CurrentNode = new Node(item, ParentNode);
+        link.reset(new Node(item, parent));
         size++;
-        BalanceToRoot(ParentNode);
+        BalanceToRoot(parent);
+        return {};
     }
 
-    void Remove(const T& item) {
-        Node** CurrentNode = FindNode(item);
+    [[nodiscard]] Result<void> Remove(const T& item) {
+        if (!IsValidKey(item)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        Parent parent;
+        Owner& link = FindLink(item, parent);
+        if (!link) {return std::unexpected("Элемент не найден");}
 
-        if (CurrentNode == nullptr) {
-            throw std::out_of_range("Элемент не найден");
-        }
+        Owner removed = std::move(link);
+        Parent BalanceStart = removed->parent;
 
-        Node* NodeToDelete = *CurrentNode;
-        Node* ReplacementNode = nullptr;
-        Node* BalanceStart = NodeToDelete->parent;
-
-        if (NodeToDelete->left == nullptr) {
-            ReplacementNode = NodeToDelete->right;
-        }
-        else if (NodeToDelete->right == nullptr) {
-            ReplacementNode = NodeToDelete->left;
-        }
+        if (!removed->left) {link = std::move(removed->right);}
+        else if (!removed->right) {link = std::move(removed->left);}
         else {
-            Node** MinNodePtr = FindMin(&(NodeToDelete->right));
-            Node* MinNode = *MinNodePtr;
+            std::reference_wrapper<Owner> Minimum = removed->right;
+            while (Minimum.get()->left) {Minimum = Minimum.get()->left;}
 
-            // Начинаю с места фактического отсоединения следующего узла.
-            BalanceStart = MinNode->parent == NodeToDelete ? MinNode : MinNode->parent;
+            bool Immediate = &Minimum.get() == &removed->right;
+            Owner successor = std::move(Minimum.get());
+            BalanceStart = Immediate ? Parent(std::ref(*successor)) : successor->parent;
+            Minimum.get() = std::move(successor->right);
+            if (Minimum.get()) {Minimum.get()->parent = successor->parent;}
 
-            // Отсоединяю следующий узел от прежнего места.
-            *MinNodePtr = MinNode->right;
-
-            if (*MinNodePtr != nullptr) {
-                (*MinNodePtr)->parent = MinNode->parent;
-            }
-
-            // Передаю ему детей удаляемого узла.
-            MinNode->left = NodeToDelete->left;
-            MinNode->left->parent = MinNode;
-
-            MinNode->right = NodeToDelete->right;
-
-            if (MinNode->right != nullptr) {
-                MinNode->right->parent = MinNode;
-            }
-
-            ReplacementNode = MinNode;
+            successor->left = std::move(removed->left);
+            successor->left->parent = std::ref(*successor);
+            successor->right = std::move(removed->right);
+            if (successor->right) {successor->right->parent = std::ref(*successor);}
+            link = std::move(successor);
         }
 
-        *CurrentNode = ReplacementNode;
-
-        if (ReplacementNode != nullptr) {
-            ReplacementNode->parent = NodeToDelete->parent;
-        }
-
-        delete NodeToDelete;
+        if (link) {link->parent = removed->parent;}
         size--;
-        BalanceToRoot(BalanceStart == nullptr ? ReplacementNode : BalanceStart);
+        BalanceToRoot(BalanceStart);
+        return {};
     }
 
     void Clear() noexcept {
-        DeleteSubtree(root);
-
-        root = nullptr;
+        root.reset();
         size = 0;
     }
 
-    const T& Get(std::size_t index) const override {
-        if (index >= static_cast<std::size_t>(size)) {throw std::out_of_range("Индекс вне дерева");}
-
+    [[nodiscard]] Result<std::reference_wrapper<const T>> Get(std::size_t index) const override {
+        if (index >= static_cast<std::size_t>(size)) {return std::unexpected("Индекс вне дерева");}
         TreeEnumerator it(*this);
         for (std::size_t number = 0; number < index; number++) {it.MoveNext();}
         return it.GetCurrent();
     }
 
-    BinarySearchTree<T> Map(T (*mapper)(const T&)) const {
-        if (mapper == nullptr) {throw std::invalid_argument("Функция Map не может быть пустой");}
-
-        BinarySearchTree<T> result(compare);
-        TreeEnumerator it(*this);
-
-        while (it.HasNext()) {
-            result.Insert(mapper(it.GetCurrent()));
-            it.MoveNext();
+    [[nodiscard]] Result<BinarySearchTree> Map(const std::function<Result<T>(const T&)>& mapper) const {
+        if (!mapper) {return std::unexpected("Функция Map не может быть пустой");}
+        BinarySearchTree result(compare.get());
+        for (TreeEnumerator it(*this); it.HasNext(); it.MoveNext()) {
+            auto value = mapper(it.GetCurrent()->get());
+            if (!value) {return std::unexpected(value.error());}
+            if (auto inserted = result.Insert(*value); !inserted) {return std::unexpected(inserted.error());}
         }
-
         return result;
     }
 
-    BinarySearchTree<T> Where(bool (*where)(const T&)) const {
-        if (where == nullptr) {throw std::invalid_argument("Функция Where не может быть пустой");}
-
-        BinarySearchTree<T> result(compare);
-        TreeEnumerator it(*this);
-
-        while (it.HasNext()) {
-            if (where(it.GetCurrent())) {result.Insert(it.GetCurrent());}
-            it.MoveNext();
+    [[nodiscard]] Result<BinarySearchTree> Where(const std::function<Result<bool>(const T&)>& where) const {
+        if (!where) {return std::unexpected("Функция Where не может быть пустой");}
+        BinarySearchTree result(compare.get());
+        for (TreeEnumerator it(*this); it.HasNext(); it.MoveNext()) {
+            const T& value = it.GetCurrent()->get();
+            auto selected = where(value);
+            if (!selected) {return std::unexpected(selected.error());}
+            if (*selected) {
+                if (auto inserted = result.Insert(value); !inserted) {return std::unexpected(inserted.error());}
+            }
         }
-
         return result;
     }
 
     template <typename T2>
-    T2 Reduce(T2 (*reduce_func)(const T2&, const T&), const T2& start_value) const {
-        if (reduce_func == nullptr) {throw std::invalid_argument("Функция Reduce не может быть пустой");}
-
+    [[nodiscard]] Result<T2> Reduce(const std::type_identity_t<std::function<Result<T2>(const T2&, const T&)>>& reduce_func, const T2& start_value) const {
+        if (!reduce_func) {return std::unexpected("Функция Reduce не может быть пустой");}
         T2 result = start_value;
-        TreeEnumerator it(*this);
-
-        while (it.HasNext()) {
-            result = reduce_func(result, it.GetCurrent());
-            it.MoveNext();
+        for (TreeEnumerator it(*this); it.HasNext(); it.MoveNext()) {
+            auto next = reduce_func(result, it.GetCurrent()->get());
+            if (!next) {return std::unexpected(next.error());}
+            result = std::move(*next);
         }
-
         return result;
     }
 
-    BinarySearchTree<T> GetSubtree(const T& item) const {
-        CheckValue(item);
-        const Node* CurrentNode = root;
-        while (CurrentNode != nullptr) {
-            if (Less(item, CurrentNode->data)) {CurrentNode = CurrentNode->left;}
-            else if (Less(CurrentNode->data, item)) {CurrentNode = CurrentNode->right;}
-            else {break;}
-        }
+    [[nodiscard]] Result<BinarySearchTree> GetSubtree(const T& item) const {
+        if (!IsValidKey(item)) {return std::unexpected("NaN нельзя использовать как ключ дерева");}
+        const Owner& node = FindWith(root, item, [this](const T& key, const T& value) {return CompareKey(key, value);});
+        if (!node) {return std::unexpected("Элемент не найден");}
 
-        if (CurrentNode == nullptr) {throw std::out_of_range("Элемент не найден");}
-
-        BinarySearchTree<T> result(compare);
-        result.root = result.CopySubtree(CurrentNode);
-        TreeEnumerator it(result);
-        while (it.HasNext()) {result.size++; it.MoveNext();}
+        BinarySearchTree result(compare.get());
+        result.root = CopySubtree(*node);
+        for (TreeEnumerator it(result); it.HasNext(); it.MoveNext()) {result.size++;}
         return result;
     }
 
-    bool ContainsSubtree(const BinarySearchTree<T>& other) const {
-        if (other.IsEmpty()) {return true;}
-
-        const Node* CurrentNode = root;
-        while (CurrentNode != nullptr) {
-            if (Less(other.root->data, CurrentNode->data)) {CurrentNode = CurrentNode->left;}
-            else if (Less(CurrentNode->data, other.root->data)) {CurrentNode = CurrentNode->right;}
-            else {return EqualSubtrees(CurrentNode, other.root);}
+    bool ContainsSubtree(const BinarySearchTree& other) const {
+        if (!other.root) {return true;}
+        std::reference_wrapper<const Owner> current = root;
+        while (current.get()) {
+            const Node& node = *current.get();
+            int Order = CompareKey(other.root->data, node.data);
+            if (Order == 0) {return EqualSubtrees(current.get(), other.root);}
+            current = Order < 0 ? node.left : node.right;
         }
-
         return false;
     }
 
-    bool operator==(const BinarySearchTree<T>& other) const {
+    bool operator==(const BinarySearchTree& other) const {
         return size == other.size && EqualSubtrees(root, other.root);
     }
 
-    bool operator!=(const BinarySearchTree<T>& other) const {return !(*this == other);}
+    bool operator!=(const BinarySearchTree& other) const {return !(*this == other);}
 
-    BinarySearchTree<T> operator+(const BinarySearchTree<T>& other) const {
-        BinarySearchTree<T> result(compare);
-        TreeEnumerator first(*this);
-        TreeEnumerator second(other);
-
-        while (first.HasNext()) {
-            result.Insert(first.GetCurrent());
-            first.MoveNext();
+    [[nodiscard]] Result<BinarySearchTree> operator+(const BinarySearchTree& other) const {
+        BinarySearchTree result(compare.get());
+        for (TreeEnumerator it(*this); it.HasNext(); it.MoveNext()) {
+            if (auto inserted = result.Insert(it.GetCurrent()->get()); !inserted) {return std::unexpected(inserted.error());}
         }
-        while (second.HasNext()) {
-            if (!result.Contains(second.GetCurrent())) {result.Insert(second.GetCurrent());}
-            second.MoveNext();
+        for (TreeEnumerator it(other); it.HasNext(); it.MoveNext()) {
+            const T& value = it.GetCurrent()->get();
+            auto present = result.Contains(value);
+            if (!present) {return std::unexpected(present.error());}
+            if (!*present) {
+                if (auto inserted = result.Insert(value); !inserted) {return std::unexpected(inserted.error());}
+            }
         }
-
         return result;
     }
 
@@ -586,8 +439,8 @@ public:
         if (remaining == 0) {stream << "... ограничение объёма вывода\n";}
     }
 
-    IEnumerator<T>* GetEnumerator() const override {
-        return new TreeEnumerator(*this);
+    UnqPtr<IEnumerator<T>> GetEnumerator() const override {
+        return UnqPtr<IEnumerator<T>>(new TreeEnumerator(*this));
     }
 };
 

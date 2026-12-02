@@ -1,166 +1,107 @@
 #ifndef DYNAMICARRAY_HPP
 #define DYNAMICARRAY_HPP
 
+#include <functional>
 #include <limits>
-#include <stdexcept>
+#include <span>
 #include <utility>
+
+#include "Include/Result.hpp"
+#include "Include/UnqPtr.hpp"
 
 // Храню элементы в массиве с запасом вместимости.
 template <class T> class DynamicArray {
 private:
-    T* items; // Указатель на элементы массива
-    int size; // Текущий размер массива
-    int capacity; // Вместимость массива
-
-    // Обмениваю содержимое двух массивов.
-    void Swap(DynamicArray<T>& dynamic_array) {
-        std::swap(this->items, dynamic_array.items);
-        std::swap(this->size, dynamic_array.size);
-        std::swap(this->capacity, dynamic_array.capacity);
-    }
+    UnqPtr<T[]> items;
+    int size = 0;
+    int capacity = 0;
 
 public:
-    // Создаю массив заданного размера.
-    DynamicArray(int size): DynamicArray(nullptr, size) {}
+    DynamicArray() = default;
 
-    // Проверяю размер и копирую переданные элементы.
-    DynamicArray(T* items, int count) {
-        if (count < 0) {
-            throw std::invalid_argument("Размер не может быть отрицательным");
-        }
-
-        this->size = count;
-        this->capacity = count;
-        this->items = (capacity == 0) ? nullptr : new T[capacity];
-
-        try {
-            if (items == nullptr) {
-                for (int element = 0; element < size; element++) {
-                    this->items[element] = T();
-                }
-            } else {
-                for (int element = 0; element < size; element++) {
-                    this->items[element] = items[element];
-                }
-            }
-        } catch (...) {
-            delete[] this->items;
-            throw;
-        }
+    [[nodiscard]] static Result<DynamicArray> Create(int count) {
+        DynamicArray result;
+        if (auto resized = result.Resize(count); !resized) {return std::unexpected(resized.error());}
+        return result;
     }
 
-    // Конструктор копирования
-    DynamicArray(const DynamicArray<T>& dynamic_array) {
-        this->size = dynamic_array.size;
-        this->capacity = dynamic_array.capacity;
-        this->items = (capacity == 0) ? nullptr : new T[capacity];
-
-        try {
-            for (int element = 0; element < size; element++) {
-                items[element] = dynamic_array.items[element];
-            }
-        } catch (...) {
-            delete[] this->items;
-            throw;
+    [[nodiscard]] static Result<DynamicArray> Create(std::span<const T> source) {
+        if (source.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+            return std::unexpected("Превышен максимальный размер массива");
         }
+        auto result = Create(static_cast<int>(source.size()));
+        if (!result) {return std::unexpected(result.error());}
+        for (std::size_t index = 0; index < source.size(); index++) {result->items[index] = source[index];}
+        return result;
     }
 
-    // Копирующее присваивание
-    DynamicArray<T>& operator=(const DynamicArray<T>& dynamic_array) {
-        if (this != &dynamic_array) {
-            DynamicArray<T> copy(dynamic_array);
-            this->Swap(copy);
-        }
+    DynamicArray(const DynamicArray& other):
+        items(other.capacity == 0 ? nullptr : new T[other.capacity]), size(other.size), capacity(other.capacity) {
+        for (int index = 0; index < size; index++) {items[index] = other.items[index];}
+    }
 
+    DynamicArray(DynamicArray&& other) noexcept:
+        items(std::move(other.items)), size(std::exchange(other.size, 0)), capacity(std::exchange(other.capacity, 0)) {}
+
+    DynamicArray& operator=(const DynamicArray& other) {
+        if (this != &other) {
+            DynamicArray copy(other);
+            *this = std::move(copy);
+        }
         return *this;
     }
 
-    // Возвращаю размер массива.
-    int GetSize() const {
-        return this->size;
+    DynamicArray& operator=(DynamicArray&& other) noexcept {
+        if (this != &other) {
+            items = std::move(other.items);
+            size = std::exchange(other.size, 0);
+            capacity = std::exchange(other.capacity, 0);
+        }
+        return *this;
     }
 
-    // Возвращаю элемент по индексу.
-    const T& Get(int index) const {
-        if (index < 0 || index >= size) {
-            throw std::out_of_range("Индекс невалиден");
-        }
+    int GetSize() const {return size;}
 
-        return items[index];
+    [[nodiscard]] Result<std::reference_wrapper<const T>> Get(int index) const {
+        if (index < 0 || index >= size) {return std::unexpected("Индекс невалиден");}
+        return std::cref(items[index]);
     }
 
-    // Задаю значение элемента по индексу.
-    void Set(int index, const T& value) {
-        if (index < 0 || index >= size) {
-            throw std::out_of_range("Индекс невалиден");
-        }
-
+    [[nodiscard]] Result<void> Set(int index, const T& value) {
+        if (index < 0 || index >= size) {return std::unexpected("Индекс невалиден");}
         items[index] = value;
+        return {};
     }
 
-    // Увеличиваю вместимость без изменения размера.
-    void Reserve(int new_capacity) {
-        if (new_capacity < 0) {
-            throw std::invalid_argument("Вместимость не может быть отрицательной");
-        }
+    [[nodiscard]] Result<void> Reserve(int new_capacity) {
+        if (new_capacity < 0) {return std::unexpected("Вместимость не может быть отрицательной");}
+        if (new_capacity <= capacity) {return {};}
 
-        if (new_capacity <= capacity) {
-            return;
-        }
-
-        T* new_items = new T[new_capacity];
-
-        try {
-            for (int element = 0; element < size; element++) {
-                new_items[element] = items[element];
-            }
-        } catch (...) {
-            delete[] new_items;
-            throw;
-        }
-
-        delete[] this->items;
-        this->items = new_items;
-        this->capacity = new_capacity;
+        UnqPtr<T[]> new_items(new T[new_capacity]);
+        for (int index = 0; index < size; index++) {new_items[index] = items[index];}
+        items = std::move(new_items);
+        capacity = new_capacity;
+        return {};
     }
 
-    // Меняю размер и обнуляю добавленные или исключённые элементы.
-    void Resize(int new_size) {
-        if (new_size < 0) {
-            throw std::invalid_argument("Размер не может быть отрицательным");
-        }
-
+    [[nodiscard]] Result<void> Resize(int new_size) {
+        if (new_size < 0) {return std::unexpected("Размер не может быть отрицательным");}
         if (new_size > capacity) {
-            int new_capacity = (capacity == 0) ? 1 : capacity;
-
+            int new_capacity = capacity == 0 ? 1 : capacity;
             while (new_capacity < new_size) {
                 if (new_capacity > std::numeric_limits<int>::max() / 2) {
                     new_capacity = new_size;
                     break;
                 }
-
                 new_capacity *= 2;
             }
-
-            this->Reserve(new_capacity);
+            if (auto reserved = Reserve(new_capacity); !reserved) {return std::unexpected(reserved.error());}
         }
-
-        if (new_size > size) {
-            for (int element = size; element < new_size; element++) {
-                items[element] = T();
-            }
-        } else {
-            for (int element = new_size; element < size; element++) {
-                items[element] = T();
-            }
-        }
-
-        this->size = new_size;
-    }
-
-    // Освобождаю выделенную память.
-    ~DynamicArray() {
-        delete[] items;
+        int first = new_size < size ? new_size : size;
+        int last = new_size < size ? size : new_size;
+        for (int index = first; index < last; index++) {items[index] = T();}
+        size = new_size;
+        return {};
     }
 };
 

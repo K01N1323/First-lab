@@ -4,6 +4,7 @@
 #include <limits>
 #include <exception>
 #include <string>
+#include <string_view>
 #include <sstream>
 #include <iomanip>
 #include <cmath>
@@ -14,7 +15,7 @@
 #include "Tests/PerformanceTests.hpp"
 
 // Читаю одно целое число; при конце ввода или ошибке потока возвращаю false.
-static bool ReadInt(const char* Prompt, int& Value) {
+static bool ReadInt(std::string_view Prompt, int& Value) {
     while (true) {
         std::cout << Prompt << std::flush;
 
@@ -56,7 +57,7 @@ static bool ReadInt(const char* Prompt, int& Value) {
     }
 }
 
-static bool ReadChoice(const char* Prompt, int MinValue, int MaxValue, int& Choice) {
+static bool ReadChoice(std::string_view Prompt, int MinValue, int MaxValue, int& Choice) {
     while (ReadInt(Prompt, Choice)) {
         if (Choice >= MinValue && Choice <= MaxValue) {return true;}
 
@@ -66,9 +67,9 @@ static bool ReadChoice(const char* Prompt, int MinValue, int MaxValue, int& Choi
     return false;
 }
 
-static bool ReadValue(const char* Prompt, int& Value) {return ReadInt(Prompt, Value);}
+static bool ReadValue(std::string_view Prompt, int& Value) {return ReadInt(Prompt, Value);}
 
-static bool ReadValue(const char* Prompt, double& Value) {
+static bool ReadValue(std::string_view Prompt, double& Value) {
     while (true) {
         std::cout << Prompt << std::flush;
         double NewValue = 0.0;
@@ -102,7 +103,7 @@ static bool ReadValue(const char* Prompt, double& Value) {
     }
 }
 
-static bool ReadValue(const char* Prompt, std::string& Value) {
+static bool ReadValue(std::string_view Prompt, std::string& Value) {
     std::cout << Prompt << std::flush;
     return static_cast<bool>(std::getline(std::cin, Value));
 }
@@ -124,12 +125,8 @@ static bool ReadTree(BinarySearchTree<T>& tree) {
     for (int Number = 0; Number < Count;) {
         T Value{};
         if (!ReadValue("Элемент: ", Value)) {return false;}
-        try {
-            result.Insert(Value);
-            Number++;
-        } catch (const std::invalid_argument& Error) {
-            std::cout << "Ошибка: " << Error.what() << ". Введите другой элемент.\n";
-        }
+        if (auto inserted = result.Insert(Value); inserted) {Number++;}
+        else {std::cout << "Ошибка: " << inserted.error() << ". Введите другой элемент.\n";}
     }
     tree = std::move(result);
     std::cout << "Дерево заполнено.\n";
@@ -137,7 +134,7 @@ static bool ReadTree(BinarySearchTree<T>& tree) {
 }
 
 template <typename T>
-static bool GenerateTree(BinarySearchTree<T>& tree) {
+static Result<bool> GenerateTree(BinarySearchTree<T>& tree) {
     int Mode = 0;
     int Count = 0;
     int Seed = 0;
@@ -155,21 +152,30 @@ static bool GenerateTree(BinarySearchTree<T>& tree) {
     } else {
         if (!ReadValue("Минимальное значение: ", MinValue)) {return false;}
         if (!ReadValue("Максимальное значение: ", MaxValue)) {return false;}
-        if (MinValue > MaxValue) {throw std::invalid_argument("Минимум больше максимума");}
+        if (MinValue > MaxValue) {return std::unexpected("Минимум больше максимума");}
         if constexpr (std::is_same<T, int>::value) {
             if (static_cast<long long>(MaxValue) - MinValue + 1 < Count) {
-                throw std::invalid_argument("В диапазоне недостаточно различных целых чисел");
+                return std::unexpected("В диапазоне недостаточно различных целых чисел");
             }
         }
     }
 
-    DynamicArray<int> items(Count);
-    for (int index = 0; index < Count; index++) {items.Set(index, index);}
-    if (Mode == 1) {ShufflePerformanceItems(items, static_cast<unsigned int>(Seed));}
+    auto items = DynamicArray<int>::Create(Count);
+    if (!items) {return std::unexpected(items.error());}
+    for (int index = 0; index < Count; index++) {
+        if (auto set = items->Set(index, index); !set) {return std::unexpected(set.error());}
+    }
+    if (Mode == 1) {
+        if (auto shuffled = ShufflePerformanceItems(*items, static_cast<unsigned int>(Seed)); !shuffled) {
+            return std::unexpected(shuffled.error());
+        }
+    }
     BinarySearchTree<T> result(CompareValues<T>);
     int Width = static_cast<int>(std::to_string(Count).size());
     for (int index = 0; index < Count; index++) {
-        int Number = items.Get(index);
+        auto item = items->Get(index);
+        if (!item) {return std::unexpected(item.error());}
+        int Number = item->get();
         T Value{};
         if constexpr (std::is_same<T, std::string>::value) {
             std::ostringstream stream;
@@ -181,11 +187,11 @@ static bool GenerateTree(BinarySearchTree<T>& tree) {
         } else {
             double Ratio = Count <= 1 ? 0.0 : static_cast<double>(Number) / (Count - 1);
             Value = MinValue * (1.0 - Ratio) + MaxValue * Ratio;
-            if (!std::isfinite(Value) || result.Contains(Value)) {
-                throw std::invalid_argument("В диапазоне недостаточно различных значений double для этой генерации");
+            if (!std::isfinite(Value)) {
+                return std::unexpected("В диапазоне недостаточно различных значений double для этой генерации");
             }
         }
-        result.Insert(Value);
+        if (auto inserted = result.Insert(Value); !inserted) {return std::unexpected(inserted.error());}
     }
     tree = std::move(result);
     std::cout << "Дерево сгенерировано; значения равномерно распределены по диапазону.\n";
@@ -193,46 +199,46 @@ static bool GenerateTree(BinarySearchTree<T>& tree) {
 }
 
 template <typename T>
-static T NegateValue(const T& value) {
+static Result<T> NegateValue(const T& value) {
     if constexpr (std::is_same<T, std::string>::value) {
         return value + "!";
     } else {
         if constexpr (std::is_same<T, int>::value) {
-            if (value == std::numeric_limits<int>::min()) {throw std::overflow_error("Переполнение при смене знака");}
+            if (value == std::numeric_limits<int>::min()) {return std::unexpected("Переполнение при смене знака");}
         }
         return -value;
     }
 }
 
 template <typename T>
-static T DoubleTreeValue(const T& value) {
+static Result<T> DoubleTreeValue(const T& value) {
     if constexpr (std::is_same<T, std::string>::value) {
         return "слово: " + value;
     } else {
         if constexpr (std::is_same<T, int>::value) {
             if (value > std::numeric_limits<int>::max() / 2 || value < std::numeric_limits<int>::min() / 2) {
-                throw std::overflow_error("Переполнение при удвоении");
+                return std::unexpected("Переполнение при удвоении");
             }
         }
         T result = value * 2;
         if constexpr (std::is_floating_point<T>::value) {
-            if (!std::isfinite(result)) {throw std::overflow_error("Переполнение при удвоении");}
+            if (!std::isfinite(result)) {return std::unexpected("Переполнение при удвоении");}
         }
         return result;
     }
 }
 
 template <typename T>
-static T SquareTreeValue(const T& value) {
+static Result<T> SquareTreeValue(const T& value) {
     if constexpr (std::is_same<T, std::string>::value) {
         return value + value;
     } else if constexpr (std::is_same<T, int>::value) {
         long long result = static_cast<long long>(value) * value;
-        if (result > std::numeric_limits<int>::max()) {throw std::overflow_error("Переполнение при возведении в квадрат");}
+        if (result > std::numeric_limits<int>::max()) {return std::unexpected("Переполнение при возведении в квадрат");}
         return static_cast<int>(result);
     } else {
         T result = value * value;
-        if (!std::isfinite(result)) {throw std::overflow_error("Переполнение при возведении в квадрат");}
+        if (!std::isfinite(result)) {return std::unexpected("Переполнение при возведении в квадрат");}
         return result;
     }
 }
@@ -257,11 +263,11 @@ static bool NegativeValue(const T& value) {
 }
 
 template <typename T>
-static double SumValues(const double& result, const T& value) {
+static Result<double> SumValues(const double& result, const T& value) {
     double NewValue = result;
     if constexpr (std::is_same<T, std::string>::value) {NewValue += static_cast<double>(value.size());}
     else {NewValue += value;}
-    if (!std::isfinite(NewValue)) {throw std::overflow_error("Переполнение суммы");}
+    if (!std::isfinite(NewValue)) {return std::unexpected("Переполнение суммы");}
     return NewValue;
 }
 
@@ -310,6 +316,10 @@ static bool RunPerformanceDemo(bool& HadFailures) {
     return true;
 }
 
+static void ShowError(std::string_view error) {
+    std::cout << "\nОперация прервана: " << error << "\n";
+}
+
 template <typename T>
 static bool RunTreeDemo(bool& HadFailures) {
     BinarySearchTree<T> tree(CompareValues<T>);
@@ -344,14 +354,23 @@ static bool RunTreeDemo(bool& HadFailures) {
             if (Choice == 1) {
                 if (!ReadTree(tree)) {return false;}
             } else if (Choice == 2) {
-                if (!GenerateTree(tree)) {return false;}
+                auto generated = GenerateTree(tree);
+                if (!generated) {ShowError(generated.error());}
+                else if (!*generated) {return false;}
             } else if (Choice >= 4 && Choice <= 6) {
                 T Value{};
                 if (!ReadValue("Элемент: ", Value)) {return false;}
-                if (Choice == 4) {tree.Insert(Value); std::cout << "Элемент вставлен.\n";}
-                else if (Choice == 5) {
-                    std::cout << (tree.Contains(Value) ? "Элемент найден.\n" : "Элемент не найден.\n");
-                } else {tree.Remove(Value); std::cout << "Элемент удалён.\n";}
+                if (Choice == 4) {
+                    if (auto inserted = tree.Insert(Value); !inserted) {ShowError(inserted.error());}
+                    else {std::cout << "Элемент вставлен.\n";}
+                } else if (Choice == 5) {
+                    auto found = tree.Contains(Value);
+                    if (!found) {ShowError(found.error());}
+                    else {std::cout << (*found ? "Элемент найден.\n" : "Элемент не найден.\n");}
+                } else {
+                    if (auto removed = tree.Remove(Value); !removed) {ShowError(removed.error());}
+                    else {std::cout << "Элемент удалён.\n";}
+                }
             } else if (Choice == 7) {
                 tree.Clear();
                 std::cout << "Дерево очищено.\n";
@@ -363,10 +382,15 @@ static bool RunTreeDemo(bool& HadFailures) {
                 }
                 int Function = 0;
                 if (!ReadChoice("Функция: ", 1, 3, Function)) {return false;}
-                T (*mapper)(const T&) = Function == 1 ? NegateValue<T> : Function == 2 ? DoubleTreeValue<T> : SquareTreeValue<T>;
-                BinarySearchTree<T> result = tree.Map(mapper);
+                auto mapper = [Function](const T& value) {
+                    if (Function == 1) {return NegateValue(value);}
+                    if (Function == 2) {return DoubleTreeValue(value);}
+                    return SquareTreeValue(value);
+                };
+                auto result = tree.Map(mapper);
+                if (!result) {ShowError(result.error()); continue;}
                 std::cout << "Результат Map:\n";
-                ShowTree(result);
+                ShowTree(*result);
             } else if (Choice == 9) {
                 if constexpr (std::is_same<T, std::string>::value) {
                     std::cout << "1. Непустые\n2. Не менее 5 байтов\n3. С пробелом\n";
@@ -377,10 +401,15 @@ static bool RunTreeDemo(bool& HadFailures) {
                 }
                 int Function = 0;
                 if (!ReadChoice("Предикат: ", 1, 3, Function)) {return false;}
-                bool (*where)(const T&) = Function == 1 ? PositiveValue<T> : Function == 2 ? SelectedValue<T> : NegativeValue<T>;
-                BinarySearchTree<T> result = tree.Where(where);
+                auto where = [Function](const T& value) {
+                    if (Function == 1) {return PositiveValue(value);}
+                    if (Function == 2) {return SelectedValue(value);}
+                    return NegativeValue(value);
+                };
+                auto result = tree.Where(where);
+                if (!result) {ShowError(result.error()); continue;}
                 std::cout << "Результат Where:\n";
-                ShowTree(result);
+                ShowTree(*result);
             } else if (Choice == 10) {
                 std::cout << "1. Сумма чисел (для строк — число байтов)\n2. Соединить значения\n3. Посчитать элементы\n";
                 int Function = 0;
@@ -388,29 +417,39 @@ static bool RunTreeDemo(bool& HadFailures) {
                 if (Function == 1) {
                     double StartValue = 0.0;
                     if (!ReadValue("Начальное число: ", StartValue)) {return false;}
-                    std::cout << "Результат Reduce: " << tree.Reduce(SumValues<T>, StartValue) << "\n";
+                    auto result = tree.Reduce(SumValues<T>, StartValue);
+                    if (!result) {ShowError(result.error()); continue;}
+                    std::cout << "Результат Reduce: " << *result << "\n";
                 } else if (Function == 2) {
                     std::string StartValue;
                     if (!ReadValue("Начальная строка: ", StartValue)) {return false;}
                     JoinedValues start{StartValue.substr(0, 4000), StartValue.size() > 4000};
-                    JoinedValues result = tree.Reduce(JoinValues<T>, start);
-                    std::cout << "Результат Reduce: " << result.text;
-                    if (result.truncated) {std::cout << "... ограничение вывода";}
+                    auto result = tree.Reduce(JoinValues<T>, start);
+                    if (!result) {ShowError(result.error()); continue;}
+                    std::cout << "Результат Reduce: " << result->text;
+                    if (result->truncated) {std::cout << "... ограничение вывода";}
                     std::cout << "\n";
                 } else {
-                    std::cout << "Результат Reduce: " << tree.Reduce(CountValues<T>, 0LL) << "\n";
+                    auto result = tree.Reduce(CountValues<T>, 0LL);
+                    if (!result) {ShowError(result.error()); continue;}
+                    std::cout << "Результат Reduce: " << *result << "\n";
                 }
             } else if (Choice == 11) {
                 T Value{};
                 if (!ReadValue("Корень поддерева: ", Value)) {return false;}
-                BinarySearchTree<T> result = tree.GetSubtree(Value);
+                auto result = tree.GetSubtree(Value);
+                if (!result) {ShowError(result.error()); continue;}
                 std::cout << "Извлечённое поддерево:\n";
-                ShowTree(result);
+                ShowTree(*result);
             } else if (Choice == 12) {
                 int Mode = 0;
                 if (!ReadChoice("Второе дерево: вручную (1), генерация (2): ", 1, 2, Mode)) {return false;}
                 if (Mode == 1) {if (!ReadTree(second)) {return false;}}
-                else if (Mode == 2) {if (!GenerateTree(second)) {return false;}}
+                else {
+                    auto generated = GenerateTree(second);
+                    if (!generated) {ShowError(generated.error()); continue;}
+                    if (!*generated) {return false;}
+                }
                 std::cout << "Второе дерево:\n";
                 ShowTree(second);
             } else if (Choice == 13 || Choice == 14) {
@@ -421,9 +460,10 @@ static bool RunTreeDemo(bool& HadFailures) {
                 } else {
                     std::cout << "Равенство (==): " << (tree == second ? "да" : "нет")
                               << "; неравенство (!=): " << (tree != second ? "да" : "нет") << "\n";
-                    BinarySearchTree<T> result = tree + second;
+                    auto result = tree + second;
+                    if (!result) {ShowError(result.error()); continue;}
                     std::cout << "Объединение (+):\n";
-                    ShowTree(result);
+                    ShowTree(*result);
                 }
             } else if (Choice == 15) {
                 int Failed = RunTests();

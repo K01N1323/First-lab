@@ -10,7 +10,7 @@
 
 #include "Include/BinarySearchTree.hpp"
 
-inline void check_tree(bool condition, const char* test_name, int& tests_passed, int& tests_failed) {
+inline void check_tree(bool condition, std::string_view test_name, int& tests_passed, int& tests_failed) {
     if (condition) {
         std::cout << "  Успешно: " << test_name << "\n";
         tests_passed++;
@@ -30,6 +30,11 @@ bool TreeTestThrows(TAction action) {
     return false;
 }
 
+template <typename T>
+bool TestError(const Result<T>& result, std::string_view message) {
+    return !result && result.error() == message;
+}
+
 inline bool TestTreeCompareInt(const int& first, const int& second) {return first < second;}
 inline bool TestTreeCompareDouble(const double& first, const double& second) {return first < second;}
 inline bool TestTreeCompareString(const std::string& first, const std::string& second) {return first < second;}
@@ -41,23 +46,23 @@ inline bool TestTreeAll(const int&) {return true;}
 inline bool TestTreeNone(const int&) {return false;}
 inline long long TestTreeSum(const long long& sum, const int& value) {return sum + value;}
 inline std::string TestTreeJoin(const std::string& text, const int& value) {return text + std::to_string(value) + ' ';}
-inline int TestTreeThrowMap(const int& value) {
-    if (value == 2) {throw std::runtime_error("Ошибка функции");}
+inline Result<int> TestTreeFailMap(const int& value) {
+    if (value == 2) {return std::unexpected("Ошибка функции");}
     return value;
 }
-inline bool TestTreeThrowWhere(const int& value) {
-    if (value == 2) {throw std::runtime_error("Ошибка функции");}
+inline Result<bool> TestTreeFailWhere(const int& value) {
+    if (value == 2) {return std::unexpected("Ошибка функции");}
     return true;
 }
-inline long long TestTreeThrowReduce(const long long& sum, const int& value) {
-    if (value == 2) {throw std::runtime_error("Ошибка функции");}
+inline Result<long long> TestTreeFailReduce(const long long& sum, const int& value) {
+    if (value == 2) {return std::unexpected("Ошибка функции");}
     return sum + value;
 }
 
 inline BinarySearchTree<int> MakeTestTree() {
     BinarySearchTree<int> tree(TestTreeCompareInt);
     int values[] = {4, 2, 6, 1, 3, 5, 7};
-    for (int value : values) {tree.Insert(value);}
+    for (int value : values) {tree.Insert(value).value();}
     return tree;
 }
 

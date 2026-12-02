@@ -1,6 +1,6 @@
 CXX = c++
 CPPFLAGS = -I.
-CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic
+CXXFLAGS = -std=c++23 -Wall -Wextra -Wpedantic
 SOURCES = Src/main.cpp Ui/Menu.cpp
 HEADERS = $(wildcard Include/*.hpp BaseStructures/*.hpp Sequences/*.hpp Tests/*.hpp Ui/*.hpp)
 TARGET = binary_search_tree
